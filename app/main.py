@@ -10,7 +10,7 @@ from typing import Any
 from urllib.parse import urlencode, urlparse
 
 import httpx
-from fastapi import FastAPI, Form, HTTPException, Query, Request
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -56,6 +56,7 @@ from app.i18n import (
     label_weekday,
     t,
 )
+from app.bulk_import import devotee_dedup_key, generate_csv_template, parse_bulk_csv
 from app.models import build_devotee_doc_from_form
 from app.panchanga import (
     compute_month_days_cached,
@@ -687,6 +688,82 @@ def create_app(
             "msg": msg,
         })
         return templates.TemplateResponse(request, "devotees.html", ctx)
+
+    # --- Bulk CSV Template & Import ---
+    @app.get("/devotees/import/template.csv")
+    def devotee_csv_template(samples: bool = True) -> StreamingResponse:
+        csv_content = generate_csv_template(include_samples=samples)
+        filename = "devotee_import_template.csv" if samples else "devotee_import_headers.csv"
+        return StreamingResponse(
+            iter([csv_content]),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
+    @app.get("/devotees/import", response_class=HTMLResponse)
+    def devotee_bulk_import_page(request: Request) -> Any:
+        auth = require_admin_or_redirect(request)
+        if isinstance(auth, RedirectResponse):
+            return auth
+        ctx = base_ctx(request, "devotees")
+        ctx.update({
+            "result": None,
+            "preview_rows": [],
+            "inserted_count": 0,
+            "skip_duplicates": True,
+            "dry_run": False,
+        })
+        return templates.TemplateResponse(request, "bulk_import.html", ctx)
+
+    @app.post("/devotees/import", response_class=HTMLResponse)
+    async def devotee_bulk_import_submit(
+        request: Request,
+        csv_file: UploadFile = File(...),
+        skip_duplicates: str = Form(""),
+        dry_run: str = Form(""),
+    ) -> Any:
+        auth = require_admin_or_redirect(request)
+        if isinstance(auth, RedirectResponse):
+            return auth
+
+        skip_dups = skip_duplicates.lower() in {"1", "true", "on", "yes"}
+        is_dry_run = dry_run.lower() in {"1", "true", "on", "yes"}
+        raw_bytes = await csv_file.read()
+
+        existing_keys = set()
+        if skip_dups:
+            existing_keys = {
+                devotee_dedup_key(d)
+                for d in db.list_devotees(sort_by_created=False)
+            }
+
+        result = parse_bulk_csv(
+            raw_bytes,
+            existing_keys=existing_keys,
+            skip_duplicates=skip_dups,
+        )
+
+        inserted_count = 0
+        if not is_dry_run and result.valid_docs:
+            inserted_count = db.create_devotees_bulk(result.valid_docs)
+
+        ctx = base_ctx(request, "devotees")
+        preview_rows = [
+            {
+                "row_num": row_num,
+                "doc": doc,
+                "rule_summary": summarize_rule(doc.get("schedule", {}), ctx["lang"]),
+            }
+            for row_num, doc in zip(result.row_numbers, result.valid_docs)
+        ]
+        ctx.update({
+            "result": result,
+            "preview_rows": preview_rows,
+            "inserted_count": inserted_count,
+            "skip_duplicates": skip_dups,
+            "dry_run": is_dry_run,
+        })
+        return templates.TemplateResponse(request, "bulk_import.html", ctx)
 
     @app.get("/devotees/new", response_class=HTMLResponse)
     def devotee_new_form(request: Request) -> Any:

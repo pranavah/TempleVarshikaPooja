@@ -43,6 +43,9 @@ class AppConfig:
     zoho_client_secret: str = ""
     zoho_accounts_domain: str = "https://accounts.zoho.in"
     oauth_allowed_emails: str = ""
+    host: str = "127.0.0.1"
+    port: int = 8080
+    reload: bool = True
 
 
 def get_config() -> AppConfig:
@@ -78,4 +81,7 @@ def get_config() -> AppConfig:
         zoho_client_secret=os.getenv("ZOHO_CLIENT_SECRET", ""),
         zoho_accounts_domain=os.getenv("ZOHO_ACCOUNTS_DOMAIN", "https://accounts.zoho.in"),
         oauth_allowed_emails=os.getenv("OAUTH_ALLOWED_EMAILS", ""),
+        host=os.getenv("APP_HOST", "127.0.0.1"),
+        port=int(os.getenv("APP_PORT") or os.getenv("PORT") or "8080"),
+        reload=os.getenv("APP_RELOAD", "true").lower() in {"1", "true", "yes"},
     )

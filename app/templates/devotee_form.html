@@ -4,7 +4,13 @@
 <div class="card">
   <div class="card-header">
     <h2>{% if is_edit %}Edit Devotee Registration{% else %}{{ t('nav_register') }}{% endif %}</h2>
-    <a href="/devotees" class="btn btn-sm btn-secondary">Back to {{ t('nav_devotees') }}</a>
+    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+      {% if not is_edit %}
+        <a href="/devotees/import/template.csv" class="btn btn-sm btn-secondary">Download CSV Template</a>
+        <a href="/devotees/import" class="btn btn-sm btn-accent">Bulk Import (CSV)</a>
+      {% endif %}
+      <a href="/devotees" class="btn btn-sm btn-secondary">Back to {{ t('nav_devotees') }}</a>
+    </div>
   </div>
 
   {% if error %}

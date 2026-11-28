@@ -261,6 +261,15 @@ class DatabaseManager:
         self.persist()
         return str(res.inserted_id)
 
+    def create_devotees_bulk(self, items: list[dict[str, Any]]) -> int:
+        if not items:
+            return 0
+        now = datetime.now(timezone.utc)
+        docs = [{**item, "created_at": now, "updated_at": now} for item in items]
+        self.db["devotees"].insert_many(docs)
+        self.persist()
+        return len(docs)
+
     def update_devotee(self, devotee_id: str, data: dict[str, Any]) -> bool:
         try:
             oid = ObjectId(devotee_id)

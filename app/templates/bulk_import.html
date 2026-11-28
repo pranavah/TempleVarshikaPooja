@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <div class="card-header">
+    <h2>Bulk Devotee Import (CSV)</h2>
+    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+      <a href="/devotees/import/template.csv" class="btn btn-sm btn-accent">Download .csv Template (With Examples)</a>
+      <a href="/devotees/import/template.csv?samples=false" class="btn btn-sm btn-secondary">Download Blank .csv Headers</a>
+      <a href="/devotees" class="btn btn-sm btn-secondary">Back to {{ t('nav_devotees') }}</a>
+    </div>
+  </div>
+
+  <p class="small-muted">
+    Download the UTF-8 CSV template above, fill in devotee entries in Excel or Google Sheets (supports Kannada, Sanskrit/Devanagari, Telugu, Tamil, or English), and upload the saved <code>.csv</code> file here.
+  </p>
+
+  <form method="post" action="/devotees/import" enctype="multipart/form-data" style="margin-top: 14px;">
+    <div class="form-grid">
+      <div class="form-group full">
+        <label for="csv_file">Select CSV File (.csv, UTF-8)</label>
+        <input type="file" id="csv_file" name="csv_file" accept=".csv,text/csv" required />
+      </div>
+      <div class="form-group">
+        <label style="display: flex; align-items: center; gap: 8px;">
+          <input type="checkbox" name="skip_duplicates" value="true" {% if skip_duplicates %}checked{% endif %} />
+          Skip duplicates (matching Name + Phone + Calendar Type)
+        </label>
+      </div>
+      <div class="form-group">
+        <label style="display: flex; align-items: center; gap: 8px;">
+          <input type="checkbox" name="dry_run" value="true" {% if dry_run %}checked{% endif %} />
+          Validate &amp; Preview only (do not save to database yet)
+        </label>
+      </div>
+    </div>
+    <div style="margin-top: 14px;">
+      <button type="submit" class="btn btn-primary">Upload &amp; Process CSV</button>
+    </div>
+  </form>
+</div>
+
+{% if result %}
+<div class="card">
+  <div class="card-header">
+    <h3>{% if dry_run %}Validation Preview Results{% else %}Import Results{% endif %}</h3>
+  </div>
+  <div class="grid grid-4" style="margin-bottom: 16px;">
+    <div class="stat-card">
+      <div class="stat-value">{{ result.total_rows }}</div>
+      <div class="stat-label">Total Rows Read</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value">{{ result.valid_docs | length }}</div>
+      <div class="stat-label">{% if dry_run %}Valid Rows Ready{% else %}Imported Into Database{% endif %}</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value">{{ result.skipped_duplicates }}</div>
+      <div class="stat-label">Duplicates Skipped</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value">{{ result.errors | length }}</div>
+      <div class="stat-label">Rows With Errors</div>
+    </div>
+  </div>
+
+  {% if not dry_run and inserted_count > 0 %}
+    <div class="alert alert-success">
+      Successfully imported <strong>{{ inserted_count }}</strong> devotee registration(s). <a href="/devotees">View Devotee Directory</a> or <a href="/reports">Generate Monthly Report</a>.
+    </div>
+  {% elif dry_run and (result.valid_docs | length) > 0 %}
+    <div class="alert alert-warning">
+      Preview mode: no records were saved yet. Uncheck "Validate &amp; Preview only" and re-upload to save.
+    </div>
+  {% endif %}
+
+  {% if result.errors %}
+    <h4 style="color: var(--danger);">Row Errors ({{ result.errors | length }})</h4>
+    <div class="table-wrap" style="margin-bottom: 16px;">
+      <table>
+        <thead>
+          <tr>
+            <th>CSV Row #</th>
+            <th>Devotee Name</th>
+            <th>Error</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for e in result.errors %}
+            <tr class="row-doubt">
+              <td>{{ e.row_num }}</td>
+              <td>{{ e.name or '(blank)' }}</td>
+              <td style="color: var(--danger);">{{ e.error }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+
+  {% if preview_rows %}
+    <h4>{% if dry_run %}Valid Rows Preview{% else %}Imported Rows{% endif %} ({{ preview_rows | length }})</h4>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Row #</th>
+            <th>{{ t('devotee_name') }}</th>
+            <th>{{ t('gotra') }} / {{ t('phone') }}</th>
+            <th>{{ t('pooja_name') }}</th>
+            <th>Computed Pooja Rule</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in preview_rows %}
+            <tr>
+              <td>{{ r.row_num }}</td>
+              <td><strong>{{ r.doc.name }}</strong></td>
+              <td>{{ r.doc.gotra or '-' }} {% if r.doc.phone %}<div class="small-muted">{{ r.doc.phone }}</div>{% endif %}</td>
+              <td>{{ r.doc.pooja_name }} <div class="small-muted">{{ r.doc.pooja_category }}</div></td>
+              <td>{{ r.rule_summary }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+  <div class="card-header">
+    <h3>CSV Column Reference Guide</h3>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Column</th>
+          <th>Accepted Values</th>
+          <th>Notes</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>name</code> *</td>
+          <td>Any text (Kannada / Sanskrit / English / etc.)</td>
+          <td>Required</td>
+        </tr>
+        <tr>
+          <td><code>pooja_category</code></td>
+          <td><code>shashvata</code>, <code>varshika</code>, <code>masika</code>, <code>saptahika</code></td>
+          <td>Defaults to <code>shashvata</code></td>
+        </tr>
+        <tr>
+          <td><code>calendar_type</code> *</td>
+          <td>
+            <code>gregorian_date</code>, <code>lunar_tithi</code>, <code>lunar_nakshatra</code>,
+            <code>solar_date</code>, <code>solar_lunar_tithi</code>, <code>solar_nakshatra</code>,
+            <code>gregorian_lunar_tithi</code>, <code>gregorian_nakshatra</code>,
+            <code>sankashta_chaturthi</code>, <code>weekly</code>
+          </td>
+          <td>Defaults to <code>lunar_tithi</code></td>
+        </tr>
+        <tr>
+          <td><code>frequency</code></td>
+          <td><code>yearly</code>, <code>monthly</code>, <code>weekly</code></td>
+          <td>Use <code>monthly</code> for every-month rules</td>
+        </tr>
+        <tr>
+          <td><code>month_scope</code></td>
+          <td><code>all</code>, <code>lunar</code>, <code>solar</code>, <code>gregorian</code></td>
+          <td>Used with <code>sankashta_chaturthi</code> and <code>weekly</code></td>
+        </tr>
+        <tr>
+          <td><code>lunar_month</code></td>
+          <td><code>1</code>–<code>12</code> or name (e.g. <code>Chaitra</code>, <code>ಚೈತ್ರ</code>, <code>Kartika</code>)</td>
+          <td>Amavasyanta month</td>
+        </tr>
+        <tr>
+          <td><code>solar_month</code></td>
+          <td><code>1</code>–<code>12</code> or name (e.g. <code>Simha</code>, <code>Dhanu</code>)</td>
+          <td>Sidereal solar month</td>
+        </tr>
+        <tr>
+          <td><code>gregorian_month</code> / <code>gregorian_day</code></td>
+          <td>Month <code>1</code>–<code>12</code> or <code>June</code>/<code>Jun</code>; Day <code>1</code>–<code>31</code></td>
+          <td>For Gregorian rules</td>
+        </tr>
+        <tr>
+          <td><code>paksha</code> / <code>tithi</code></td>
+          <td><code>shukla</code>/<code>krishna</code>; Tithi <code>1</code>–<code>15</code> or <code>Navami</code>/<code>Purnima</code>/<code>Amavasya</code></td>
+          <td><code>Purnima</code> auto-sets Shukla; <code>Amavasya</code> auto-sets Krishna</td>
+        </tr>
+        <tr>
+          <td><code>nakshatra</code></td>
+          <td><code>1</code>–<code>27</code> or name (e.g. <code>Punarvasu</code>, <code>Shravana</code>)</td>
+          <td>27 Nakshatras</td>
+        </tr>
+        <tr>
+          <td><code>weekday</code></td>
+          <td><code>0</code>–<code>6</code> (Mon=0..Sun=6) or <code>Monday</code>, <code>Saturday</code>, <code>Somavara</code></td>
+          <td>For <code>weekly</code> rules</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

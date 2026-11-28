@@ -11,7 +11,11 @@
 <div class="card">
   <div class="card-header">
     <h2>{{ t('nav_devotees') }} ({{ devotees | length }})</h2>
-    <a href="/devotees/new" class="btn btn-primary">+ {{ t('nav_register') }}</a>
+    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+      <a href="/devotees/import/template.csv" class="btn btn-secondary">Download CSV Template</a>
+      <a href="/devotees/import" class="btn btn-accent">Bulk Import (CSV)</a>
+      <a href="/devotees/new" class="btn btn-primary">+ {{ t('nav_register') }}</a>
+    </div>
   </div>
 
   <form method="get" action="/devotees" class="form-grid" style="margin-bottom: 16px;">
