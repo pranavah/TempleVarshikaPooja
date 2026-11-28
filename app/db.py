@@ -1,0 +1,280 @@
+"""MongoDB database layer with PyMongo + persistent JSON-backed mongomock fallback."""
+
+from __future__ import annotations
+
+import json
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import mongomock
+from bson import ObjectId
+from pymongo import ASCENDING, DESCENDING, MongoClient
+from pymongo.errors import PyMongoError
+
+from app.auth import hash_password
+from app.config import AppConfig
+
+
+def _json_default(obj: Any) -> Any:
+    if isinstance(obj, ObjectId):
+        return {"$oid": str(obj)}
+    if isinstance(obj, datetime):
+        return {"$date": obj.isoformat()}
+    raise TypeError(f"Object of type {type(obj)} is not JSON serializable")
+
+
+def _json_object_hook(dct: dict[str, Any]) -> Any:
+    if "$oid" in dct and len(dct) == 1:
+        return ObjectId(dct["$oid"])
+    if "$date" in dct and len(dct) == 1:
+        return datetime.fromisoformat(dct["$date"])
+    return dct
+
+
+class DatabaseManager:
+    """Manages MongoDB connection and collections, with optional persistent mongomock fallback."""
+
+    COLLECTIONS = ("devotees", "date_overrides", "settings", "admins")
+
+    def __init__(self, cfg: AppConfig, force_mock: bool = False) -> None:
+        self.cfg = cfg
+        self._lock = threading.Lock()
+        self._settings_cache: dict[str, Any] | None = None
+        self.is_mock = False
+        self.mode_label = "MongoDB"
+
+        if not force_mock:
+            try:
+                client = MongoClient(cfg.mongodb_uri, serverSelectionTimeoutMS=2000)
+                client.admin.command("ping")
+                self.client = client
+                self.db = client[cfg.mongodb_db]
+                self.is_mock = False
+                self.mode_label = f"MongoDB ({cfg.mongodb_db})"
+            except PyMongoError:
+                if not cfg.use_mock_fallback:
+                    raise
+                self._init_mock()
+        else:
+            self._init_mock()
+
+        self._ensure_indexes()
+        self._seed_defaults()
+
+    def _init_mock(self) -> None:
+        self.client = mongomock.MongoClient()
+        self.db = self.client[self.cfg.mongodb_db]
+        self.is_mock = True
+        self.mode_label = f"Local JSON + Mongomock ({self.cfg.mock_data_file.name})"
+        self._load_mock_snapshot()
+
+    def _load_mock_snapshot(self) -> None:
+        path: Path = self.cfg.mock_data_file
+        if not path.exists():
+            return
+        try:
+            raw = path.read_text(encoding="utf-8")
+            data = json.loads(raw, object_hook=_json_object_hook)
+            for col_name in self.COLLECTIONS:
+                docs = data.get(col_name, [])
+                if docs:
+                    self.db[col_name].insert_many(docs)
+        except Exception:
+            # Start clean if snapshot is unreadable/corrupted
+            pass
+
+    def persist(self) -> None:
+        """Persist mongomock collections to JSON on disk when running in fallback mode."""
+        if not self.is_mock:
+            return
+        path: Path = self.cfg.mock_data_file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with self._lock:
+            payload = {col: list(self.db[col].find({})) for col in self.COLLECTIONS}
+            tmp_path = path.with_suffix(".tmp")
+            tmp_path.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2, default=_json_default),
+                encoding="utf-8",
+            )
+            tmp_path.replace(path)
+
+    def _ensure_indexes(self) -> None:
+        self.db["admins"].create_index([("username", ASCENDING)], unique=True)
+        self.db["devotees"].create_index([("name", ASCENDING)])
+        self.db["devotees"].create_index([("created_at", DESCENDING)])
+        self.db["devotees"].create_index([("active", ASCENDING), ("schedule.calendar_type", ASCENDING)])
+        self.db["date_overrides"].create_index(
+            [
+                ("devotee_id", ASCENDING),
+                ("year", ASCENDING),
+                ("month", ASCENDING),
+                ("occurrence_key", ASCENDING),
+            ],
+            unique=True,
+        )
+
+    def _seed_defaults(self) -> None:
+        seeded = False
+        if self.db["admins"].count_documents({}) == 0:
+            self.db["admins"].insert_one({
+                "username": self.cfg.default_admin_username,
+                "password_hash": hash_password(self.cfg.default_admin_password),
+                "display_name": "Temple Administrator",
+                "role": "admin",
+                "created_at": datetime.now(timezone.utc),
+            })
+            seeded = True
+        if self.db["settings"].count_documents({"_id": "temple_settings"}) == 0:
+            self.db["settings"].insert_one({
+                "_id": "temple_settings",
+                "temple_name": self.cfg.default_temple_name,
+                "city": self.cfg.default_city,
+                "latitude": self.cfg.default_latitude,
+                "longitude": self.cfg.default_longitude,
+                "elevation": self.cfg.default_elevation,
+                "timezone": self.cfg.default_timezone,
+                "ayanamsa": self.cfg.default_ayanamsa,
+                "solar_rule": self.cfg.default_solar_rule,
+                "default_ui_lang": "en",
+                "updated_at": datetime.now(timezone.utc),
+            })
+            seeded = True
+        if seeded:
+            self.persist()
+
+    # --- Settings ---
+    def get_settings(self) -> dict[str, Any]:
+        if self._settings_cache is None:
+            doc = self.db["settings"].find_one({"_id": "temple_settings"})
+            self._settings_cache = dict(doc) if doc else {}
+        return self._settings_cache
+
+    def update_settings(self, updates: dict[str, Any]) -> dict[str, Any]:
+        updates["updated_at"] = datetime.now(timezone.utc)
+        self.db["settings"].update_one(
+            {"_id": "temple_settings"},
+            {"$set": updates},
+            upsert=True,
+        )
+        self._settings_cache = None
+        self.persist()
+        return self.get_settings()
+
+    # --- Admins ---
+    def get_admin_by_username(self, username: str) -> dict[str, Any] | None:
+        return self.db["admins"].find_one({"username": username})
+
+    # --- Devotees ---
+    def create_devotee(self, data: dict[str, Any]) -> str:
+        now = datetime.now(timezone.utc)
+        doc = {**data, "created_at": now, "updated_at": now}
+        res = self.db["devotees"].insert_one(doc)
+        self.persist()
+        return str(res.inserted_id)
+
+    def update_devotee(self, devotee_id: str, data: dict[str, Any]) -> bool:
+        try:
+            oid = ObjectId(devotee_id)
+        except Exception:
+            return False
+        data["updated_at"] = datetime.now(timezone.utc)
+        res = self.db["devotees"].update_one({"_id": oid}, {"$set": data})
+        self.persist()
+        return res.matched_count > 0
+
+    def delete_devotee(self, devotee_id: str) -> bool:
+        try:
+            oid = ObjectId(devotee_id)
+        except Exception:
+            return False
+        res = self.db["devotees"].delete_one({"_id": oid})
+        self.db["date_overrides"].delete_many({"devotee_id": devotee_id})
+        self.persist()
+        return res.deleted_count > 0
+
+    def get_devotee(self, devotee_id: str) -> dict[str, Any] | None:
+        try:
+            oid = ObjectId(devotee_id)
+        except Exception:
+            return None
+        doc = self.db["devotees"].find_one({"_id": oid})
+        if doc:
+            doc["id"] = str(doc["_id"])
+        return doc
+
+    def list_devotees(
+        self,
+        search: str = "",
+        active_only: bool = False,
+        calendar_type: str = "",
+        sort_by_created: bool = True,
+    ) -> list[dict[str, Any]]:
+        query: dict[str, Any] = {}
+        if active_only:
+            query["active"] = True
+        if calendar_type:
+            query["schedule.calendar_type"] = calendar_type
+        cursor = self.db["devotees"].find(query)
+        if sort_by_created:
+            cursor = cursor.sort("created_at", -1)
+        q_lower = search.strip().lower()
+        results: list[dict[str, Any]] = []
+        for d in cursor:
+            if q_lower and not any(
+                q_lower in str(d.get(field, "")).lower()
+                for field in ("name", "gotra", "phone", "pooja_name", "sankalpa_notes")
+            ):
+                continue
+            d["id"] = str(d["_id"])
+            results.append(d)
+        return results
+
+    # --- Date Overrides ---
+    def get_overrides_for_month(self, year: int, month: int) -> dict[tuple[str, str], dict[str, Any]]:
+        docs = self.db["date_overrides"].find({"year": year, "month": month})
+        mapping: dict[tuple[str, str], dict[str, Any]] = {}
+        for d in docs:
+            mapping[(str(d["devotee_id"]), str(d.get("occurrence_key", "1")))] = d
+        return mapping
+
+    def set_date_override(
+        self,
+        devotee_id: str,
+        year: int,
+        month: int,
+        occurrence_key: str,
+        selected_date: str,
+        resolved_by: str,
+        note: str = "",
+    ) -> None:
+        self.db["date_overrides"].update_one(
+            {
+                "devotee_id": devotee_id,
+                "year": year,
+                "month": month,
+                "occurrence_key": occurrence_key,
+            },
+            {
+                "$set": {
+                    "selected_date": selected_date,
+                    "resolved_by": resolved_by,
+                    "note": note,
+                    "updated_at": datetime.now(timezone.utc),
+                }
+            },
+            upsert=True,
+        )
+        self.persist()
+
+    def clear_date_override(
+        self, devotee_id: str, year: int, month: int, occurrence_key: str
+    ) -> None:
+        self.db["date_overrides"].delete_one({
+            "devotee_id": devotee_id,
+            "year": year,
+            "month": month,
+            "occurrence_key": occurrence_key,
+        })
+        self.persist()

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ t('app_title') }}</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <h1>{{ settings.get('temple_name', 'Sri Temple Trust') }} — {{ t('app_title') }}</h1>
+        <div class="subtitle">{{ t('welcome_subtitle') }} | {{ settings.get('city', '') }}</div>
+      </div>
+      <div class="topbar-controls">
+        <div class="lang-switcher" title="UI Language">
+          {% for code in supported_languages %}
+            <a href="/set-lang/{{ code }}?next={{ request.url.path | urlencode }}"
+               class="lang-btn {% if lang == code %}active{% endif %}">
+              {% if code == 'en' %}English{% elif code == 'kn' %}ಕನ್ನಡ{% else %}संस्कृतम्{% endif %}
+            </a>
+          {% endfor %}
+        </div>
+        {% if admin %}
+          <span class="badge badge-info">{{ admin.name }}</span>
+          <a href="/logout" class="btn btn-sm btn-secondary">{{ t('nav_logout') }}</a>
+        {% else %}
+          <a href="/login?next={{ request.url.path | urlencode }}" class="btn btn-sm btn-accent">{{ t('nav_login') }}</a>
+        {% endif %}
+      </div>
+    </div>
+  </header>
+
+  <nav class="nav-bar">
+    <div class="nav-inner">
+      <div class="nav-links">
+        <a href="/" class="{% if active_page == 'dashboard' %}active{% endif %}">{{ t('nav_dashboard') }}</a>
+        <a href="/devotees/new" class="{% if active_page == 'register' %}active{% endif %}">{{ t('nav_register') }}</a>
+        <a href="/devotees" class="{% if active_page == 'devotees' %}active{% endif %}">{{ t('nav_devotees') }}</a>
+        <a href="/reports" class="{% if active_page == 'reports' %}active{% endif %}">{{ t('nav_reports') }}</a>
+        <a href="/panchanga" class="{% if active_page == 'explorer' %}active{% endif %}">{{ t('nav_explorer') }}</a>
+        {% if admin %}
+          <a href="/settings" class="{% if active_page == 'settings' %}active{% endif %}">{{ t('nav_settings') }}</a>
+        {% endif %}
+      </div>
+      <div class="nav-status">
+        <span>{{ t('db_mode') }}: <strong>{{ db_mode }}</strong></span>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="footer">
+    <span>{{ t('temple_location') }}: {{ settings.get('city', '') }} ({{ settings.get('latitude') }}, {{ settings.get('longitude') }})</span>
+    <span>Ontikoppal Amavasyanta &amp; Sauramana Panchanga Engine (Swiss Ephemeris)</span>
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

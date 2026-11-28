@@ -1,0 +1,415 @@
+"""Internationalization (English, Kannada, Sanskrit/Hindi) and calendar labels."""
+
+from __future__ import annotations
+
+SUPPORTED_LANGUAGES = ("en", "kn", "sa")
+
+LANGUAGE_NAMES = {
+    "en": "English",
+    "kn": "ಕನ್ನಡ (Kannada)",
+    "sa": "संस्कृतम् / हिन्दी (Devanagari)",
+}
+
+DEVOTEE_PREFERRED_LANGUAGES = [
+    ("en", "English"),
+    ("kn", "ಕನ್ನಡ (Kannada)"),
+    ("sa", "संस्कृतम् (Sanskrit)"),
+    ("hi", "हिन्दी (Hindi)"),
+    ("te", "తెలుగు (Telugu)"),
+    ("ta", "தமிழ் (Tamil)"),
+    ("ml", "മലയാളം (Malayalam)"),
+    ("mr", "मराठी (Marathi)"),
+    ("gu", "ગુજરાતી (Gujarati)"),
+    ("bn", "বাংলা (Bengali)"),
+    ("or", "ଓଡ଼ିଆ (Odia)"),
+    ("other", "Other / ಇತರ"),
+]
+
+# 1-indexed (1..12) Amavasyanta Lunar Months
+LUNAR_MONTHS = {
+    1: {"en": "Chaitra", "kn": "ಚೈತ್ರ", "sa": "चैत्र"},
+    2: {"en": "Vaishakha", "kn": "ವೈಶಾಖ", "sa": "वैशाख"},
+    3: {"en": "Jyeshtha", "kn": "ಜ್ಯೇಷ್ಠ", "sa": "ज्येष्ठ"},
+    4: {"en": "Ashadha", "kn": "ಆಷಾಢ", "sa": "आषाढ"},
+    5: {"en": "Shravana", "kn": "ಶ್ರಾವಣ", "sa": "श्रावण"},
+    6: {"en": "Bhadrapada", "kn": "ಭಾದ್ರಪದ", "sa": "भाद्रपद"},
+    7: {"en": "Ashvayuja", "kn": "ಆಶ್ವಯುಜ", "sa": "आश्वयुज"},
+    8: {"en": "Kartika", "kn": "ಕಾರ್ತಿಕ", "sa": "कार्तिक"},
+    9: {"en": "Margashira", "kn": "ಮಾರ್ಗಶಿರ", "sa": "मार्गशीर्ष"},
+    10: {"en": "Pushya", "kn": "ಪುಷ್ಯ", "sa": "पौष"},
+    11: {"en": "Magha", "kn": "ಮಾಘ", "sa": "माघ"},
+    12: {"en": "Phalguna", "kn": "ಫಾಲ್ಗುಣ", "sa": "फाल्गुन"},
+}
+
+# 1-indexed (1..12) Sidereal Solar Months
+SOLAR_MONTHS = {
+    1: {"en": "Mesha", "kn": "ಮೇಷ", "sa": "मेष"},
+    2: {"en": "Vrishabha", "kn": "ವೃಷಭ", "sa": "वृषभ"},
+    3: {"en": "Mithuna", "kn": "ಮಿಥುನ", "sa": "मिथुन"},
+    4: {"en": "Karkataka", "kn": "ಕರ್ಕಾಟಕ", "sa": "कर्कटक"},
+    5: {"en": "Simha", "kn": "ಸಿಂಹ", "sa": "सिंह"},
+    6: {"en": "Kanya", "kn": "ಕನ್ಯಾ", "sa": "कन्या"},
+    7: {"en": "Tula", "kn": "ತುಲಾ", "sa": "तुला"},
+    8: {"en": "Vrischika", "kn": "ವೃಶ್ಚಿಕ", "sa": "वृश्चिक"},
+    9: {"en": "Dhanu", "kn": "ಧನು", "sa": "धनु"},
+    10: {"en": "Makara", "kn": "ಮಕರ", "sa": "मकर"},
+    11: {"en": "Kumbha", "kn": "ಕುಂಭ", "sa": "कुम्भ"},
+    12: {"en": "Meena", "kn": "ಮೀನ", "sa": "मीन"},
+}
+
+GREGORIAN_MONTHS = {
+    1: {"en": "January", "kn": "ಜನವರಿ", "sa": "जनवरी"},
+    2: {"en": "February", "kn": "ಫೆಬ್ರವರಿ", "sa": "फरवरी"},
+    3: {"en": "March", "kn": "ಮಾರ್ಚ್", "sa": "मार्च"},
+    4: {"en": "April", "kn": "ಏಪ್ರಿಲ್", "sa": "अप्रैल"},
+    5: {"en": "May", "kn": "ಮೇ", "sa": "मई"},
+    6: {"en": "June", "kn": "ಜೂನ್", "sa": "जून"},
+    7: {"en": "July", "kn": "ಜುಲೈ", "sa": "जुलाई"},
+    8: {"en": "August", "kn": "ಆಗಸ್ಟ್", "sa": "अगस्त"},
+    9: {"en": "September", "kn": "ಸೆಪ್ಟೆಂಬರ್", "sa": "सितंबर"},
+    10: {"en": "October", "kn": "ಅಕ್ಟೋಬರ್", "sa": "अक्टूबर"},
+    11: {"en": "November", "kn": "ನವೆಂಬರ್", "sa": "नवंबर"},
+    12: {"en": "December", "kn": "ಡಿಸೆಂಬರ್", "sa": "दिसंबर"},
+}
+
+PAKSHAS = {
+    "shukla": {"en": "Shukla Paksha", "kn": "ಶುಕ್ಲ ಪಕ್ಷ", "sa": "शुक्ल पक्ष"},
+    "krishna": {"en": "Krishna Paksha", "kn": "ಕೃಷ್ಣ ಪಕ್ಷ", "sa": "कृष्ण पक्ष"},
+}
+
+# 1-indexed (1..15); 15 is Purnima (Shukla) or Amavasya (Krishna)
+TITHIS = {
+    1: {"en": "Prathama", "kn": "ಪ್ರಥಮ", "sa": "प्रथमा"},
+    2: {"en": "Dvitiya", "kn": "ದ್ವಿತೀಯ", "sa": "द्वितीया"},
+    3: {"en": "Tritiya", "kn": "ತೃತೀಯ", "sa": "तृतीया"},
+    4: {"en": "Chaturthi", "kn": "ಚತುರ್ಥಿ", "sa": "चतुर्थी"},
+    5: {"en": "Panchami", "kn": "ಪಂಚಮಿ", "sa": "पञ्चमी"},
+    6: {"en": "Shashthi", "kn": "ಷಷ್ಠಿ", "sa": "षष्ठी"},
+    7: {"en": "Saptami", "kn": "ಸಪ್ತಮಿ", "sa": "सप्तमी"},
+    8: {"en": "Ashtami", "kn": "ಅಷ್ಟಮಿ", "sa": "अष्टमी"},
+    9: {"en": "Navami", "kn": "ನವಮಿ", "sa": "नवमी"},
+    10: {"en": "Dashami", "kn": "ದಶಮಿ", "sa": "दशमी"},
+    11: {"en": "Ekadashi", "kn": "ಏಕಾದಶಿ", "sa": "एकादशी"},
+    12: {"en": "Dwadashi", "kn": "ದ್ವಾದಶಿ", "sa": "द्वादशी"},
+    13: {"en": "Trayodashi", "kn": "ತ್ರಯೋದಶಿ", "sa": "त्रयोदशी"},
+    14: {"en": "Chaturdashi", "kn": "ಚತುರ್ದಶಿ", "sa": "चतुर्दशी"},
+    15: {"en": "Purnima / Amavasya", "kn": "ಹುಣ್ಣಿಮೆ / ಅಮಾವಾಸ್ಯೆ", "sa": "पूर्णिमा / अमावस्या"},
+}
+
+TITHI_15_NAMES = {
+    "shukla": {"en": "Purnima", "kn": "ಹುಣ್ಣಿಮೆ (ಪೌರ್ಣಮಿ)", "sa": "पूर्णिमा"},
+    "krishna": {"en": "Amavasya", "kn": "ಅಮಾವಾಸ್ಯೆ", "sa": "अमावस्या"},
+}
+
+# 1-indexed (1..27)
+NAKSHATRAS = {
+    1: {"en": "Ashwini", "kn": "ಅಶ್ವಿನಿ", "sa": "अश्विनी"},
+    2: {"en": "Bharani", "kn": "ಭರಣಿ", "sa": "भरणी"},
+    3: {"en": "Krittika", "kn": "ಕೃತ್ತಿಕಾ", "sa": "कृत्तिका"},
+    4: {"en": "Rohini", "kn": "ರೋಹಿಣಿ", "sa": "रोहिणी"},
+    5: {"en": "Mrigashira", "kn": "ಮೃಗಶಿರ", "sa": "मृगशीर्ष"},
+    6: {"en": "Ardra", "kn": "ಆರ್ದ್ರಾ", "sa": "आर्द्रा"},
+    7: {"en": "Punarvasu", "kn": "ಪುನರ್ವಸು", "sa": "पुनर्वसु"},
+    8: {"en": "Pushya", "kn": "ಪುಷ್ಯ", "sa": "पुष्य"},
+    9: {"en": "Ashlesha", "kn": "ಆಶ್ಲೇಷ", "sa": "आश्लेषा"},
+    10: {"en": "Magha", "kn": "ಮಘ", "sa": "मघा"},
+    11: {"en": "Purva Phalguni", "kn": "ಪೂರ್ವ ಫಲ್ಗುಣಿ", "sa": "पूर्वफल्गुनी"},
+    12: {"en": "Uttara Phalguni", "kn": "ಉತ್ತರ ಫಲ್ಗುಣಿ", "sa": "उत्तरफल्गुनी"},
+    13: {"en": "Hasta", "kn": "ಹಸ್ತ", "sa": "हस्त"},
+    14: {"en": "Chitra", "kn": "ಚಿತ್ರಾ", "sa": "चित्रा"},
+    15: {"en": "Swati", "kn": "ಸ್ವಾತಿ", "sa": "स्वाति"},
+    16: {"en": "Vishakha", "kn": "ವಿಶಾಖ", "sa": "विशाखा"},
+    17: {"en": "Anuradha", "kn": "ಅನುರಾಧ", "sa": "अनुराधा"},
+    18: {"en": "Jyeshtha", "kn": "ಜ್ಯೇಷ್ಠ", "sa": "ज्येष्ठा"},
+    19: {"en": "Moola", "kn": "ಮೂಲ", "sa": "मूल"},
+    20: {"en": "Purva Ashadha", "kn": "ಪೂರ್ವಾಷಾಢ", "sa": "पूर्वाषाढा"},
+    21: {"en": "Uttara Ashadha", "kn": "ಉತ್ತರಾಷಾಢ", "sa": "उत्तराषाढा"},
+    22: {"en": "Shravana", "kn": "ಶ್ರವಣ", "sa": "श्रवण"},
+    23: {"en": "Dhanishta", "kn": "ಧನಿಷ್ಠ", "sa": "धनिष्ठा"},
+    24: {"en": "Shatabhisha", "kn": "ಶತಭಿಷ", "sa": "शतभिषा"},
+    25: {"en": "Purva Bhadrapada", "kn": "ಪೂರ್ವಭಾದ್ರ", "sa": "पूर्वभाद्रपदा"},
+    26: {"en": "Uttara Bhadrapada", "kn": "ಉತ್ತರಭಾದ್ರ", "sa": "उत्तरभाद्रपदा"},
+    27: {"en": "Revati", "kn": "เรವತಿ".replace("เร", "ರೇ"), "sa": "रेवती"},
+}
+
+# Python date.weekday(): 0=Monday .. 6=Sunday
+WEEKDAYS = {
+    0: {"en": "Monday (Somavara)", "kn": "ಸೋಮವಾರ", "sa": "सोमवार"},
+    1: {"en": "Tuesday (Mangalavara)", "kn": "ಮಂಗಳವಾರ", "sa": "मङ्गलवार"},
+    2: {"en": "Wednesday (Budhavara)", "kn": "ಬುಧವಾರ", "sa": "बुधवार"},
+    3: {"en": "Thursday (Guruvara)", "kn": "ಗುರುವಾರ", "sa": "गुरुवार"},
+    4: {"en": "Friday (Shukravara)", "kn": "ಶುಕ್ರವಾರ", "sa": "शुक्रवार"},
+    5: {"en": "Saturday (Shanivara)", "kn": "ಶನಿವಾರ", "sa": "शनिवार"},
+    6: {"en": "Sunday (Bhānuvara)", "kn": "ಭಾನುವಾರ", "sa": "रविवार"},
+}
+
+CALENDAR_TYPES = [
+    ("gregorian_date", {
+        "en": "Gregorian Date (Month + Day)",
+        "kn": "ಗ್ರೆಗೋರಿಯನ್ ದಿನಾಂಕ (ತಿಂಗಳು + ದಿನ)",
+        "sa": "ग्रेगोरियन तिथि (मास + दिन)",
+    }),
+    ("lunar_tithi", {
+        "en": "Lunar Month (Amavasyanta) + Paksha + Tithi",
+        "kn": "ಚಾಂದ್ರಮಾನ ಮಾಸ (ಅಮಾವಾಸ್ಯಾಂತ) + ಪಕ್ಷ + ತಿಥಿ",
+        "sa": "चान्द्रमास (अमावास्यान्त) + पक्ष + तिथि",
+    }),
+    ("lunar_nakshatra", {
+        "en": "Lunar Month (Amavasyanta) + Nakshatra",
+        "kn": "ಚಾಂದ್ರಮಾನ ಮಾಸ (ಅಮಾವಾಸ್ಯಾಂತ) + ನಕ್ಷತ್ರ",
+        "sa": "चान्द्रमास (अमावास्यान्त) + नक्षत्र",
+    }),
+    ("solar_date", {
+        "en": "Solar Month + Solar Date (Tedi)",
+        "kn": "ಸೌರಮಾನ ಮಾಸ + ಸೌರ ದಿನಾಂಕ (ತೇದಿ)",
+        "sa": "सौरमास + सौर दिनांक (तेदि)",
+    }),
+    ("solar_lunar_tithi", {
+        "en": "Solar Month + Paksha + Lunar Tithi",
+        "kn": "ಸೌರಮಾನ ಮಾಸ + ಪಕ್ಷ + ಚಾಂದ್ರ ತಿಥಿ",
+        "sa": "सौरमास + पक्ष + चान्द्र तिथि",
+    }),
+    ("solar_nakshatra", {
+        "en": "Solar Month + Nakshatra",
+        "kn": "ಸೌರಮಾನ ಮಾಸ + ನಕ್ಷತ್ರ",
+        "sa": "सौरमास + नक्षत्र",
+    }),
+    ("gregorian_lunar_tithi", {
+        "en": "Gregorian Month + Paksha + Lunar Tithi",
+        "kn": "ಗ್ರೆಗೋರಿಯನ್ ತಿಂಗಳು + ಪಕ್ಷ + ಚಾಂದ್ರ ತಿಥಿ",
+        "sa": "ग्रेगोरियन मास + पक्ष + चान्द्र तिथि",
+    }),
+    ("gregorian_nakshatra", {
+        "en": "Gregorian Month + Nakshatra",
+        "kn": "ಗ್ರೆಗೋರಿಯನ್ ತಿಂಗಳು + ನಕ್ಷತ್ರ",
+        "sa": "ग्रेगोरियन मास + नक्षत्र",
+    }),
+    ("sankashta_chaturthi", {
+        "en": "Sankashta Hara Chaturthi (Pre-Moonrise Krishna Chaturthi)",
+        "kn": "ಸಂಕಷ್ಟಹರ ಚತುರ್ಥಿ (ಚಂದ್ರೋದಯ ಪೂರ್ವ ಕೃಷ್ಣ ಚತುರ್ಥಿ)",
+        "sa": "सङ्कष्टहर चतुर्थी (चन्द्रोदय पूर्व कृष्ण चतुर्थी)",
+    }),
+    ("weekly", {
+        "en": "Weekday (Every Week / Specific Month)",
+        "kn": "ವಾರದ ದಿನ (ಪ್ರತಿ ವಾರ / ನಿರ್ದಿಷ್ಟ ಮಾಸ)",
+        "sa": "वार (प्रति सप्ताह / विशिष्ट मास)",
+    }),
+]
+
+UI_STRINGS = {
+    "en": {
+        "app_title": "Temple Varshika & Shashvata Pooja Management",
+        "nav_dashboard": "Dashboard",
+        "nav_register": "New Pooja Entry",
+        "nav_devotees": "Devotees",
+        "nav_reports": "Monthly Report",
+        "nav_explorer": "Panchanga Explorer",
+        "nav_settings": "Temple Settings",
+        "nav_login": "Admin Login",
+        "nav_logout": "Logout",
+        "welcome_subtitle": "Ontikoppal Amavasyanta Panchanga, Solar & Gregorian Pooja Scheduler",
+        "devotee_name": "Devotee Name",
+        "gotra": "Gotra",
+        "janma_nakshatra": "Janma Nakshatra",
+        "rashi": "Rashi",
+        "phone": "Phone / Mobile",
+        "email": "Email",
+        "address": "Address",
+        "preferred_lang": "Preferred Language for Sankalpa / Receipt",
+        "pooja_category": "Pooja Category",
+        "pooja_name": "Pooja / Seva Name",
+        "sankalpa_notes": "Sankalpa / Family Notes (Any Indian Language or English)",
+        "frequency": "Frequency",
+        "freq_yearly": "Yearly (Varshika)",
+        "freq_monthly": "Monthly (Masika)",
+        "freq_weekly": "Weekly (Saptahika)",
+        "calendar_type": "Calendar / Panchanga Rule",
+        "month_scope": "Month Filter (Optional for Monthly/Weekly)",
+        "lunar_month": "Lunar Month (Amavasyanta)",
+        "solar_month": "Solar Month (Sauramana)",
+        "gregorian_month": "Gregorian Month",
+        "gregorian_day": "Gregorian Day (1-31)",
+        "solar_tedi": "Solar Date / Tedi (1-32)",
+        "paksha": "Paksha",
+        "tithi": "Tithi",
+        "nakshatra": "Nakshatra",
+        "weekday": "Weekday",
+        "adhika_preference": "If Adhika Maasa occurs",
+        "save_entry": "Save Pooja Registration",
+        "update_entry": "Update Registration",
+        "generate_report": "Generate Monthly Report",
+        "report_year": "Gregorian Year",
+        "report_month": "Gregorian Month",
+        "pooja_date_col": "Pooja Date (yyyy-MM-dd)",
+        "doubt_badge": "Needs Admin Decision",
+        "resolved_badge": "Admin Confirmed",
+        "choose_date": "Select Date Option",
+        "confirm_date": "Confirm Date",
+        "clear_override": "Reset",
+        "export_csv": "Export CSV",
+        "print_report": "Print Report",
+        "admin_required": "Administrator login is required for creating/editing entries and resolving doubted dates.",
+        "db_mode": "Database",
+        "temple_location": "Temple Location",
+    },
+    "kn": {
+        "app_title": "ದೇವಸ್ಥಾನ ವಾರ್ಷಿಕ ಮತ್ತು ಶಾಶ್ವತ ಪೂಜಾ ನಿರ್ವಹಣೆ",
+        "nav_dashboard": "ಮುಖಪುಟ",
+        "nav_register": "ಹೊಸ ಪೂಜಾ ನೋಂದಣಿ",
+        "nav_devotees": "ಭಕ್ತರ ಪಟ್ಟಿ",
+        "nav_reports": "ಮಾಸಿಕ ವರದಿ",
+        "nav_explorer": "ಪಂಚಾಂಗ ವೀಕ್ಷಕ",
+        "nav_settings": "ದೇವಸ್ಥಾನದ ಸೆಟ್ಟಿಂಗ್ಸ್",
+        "nav_login": "ನಿರ್ವಾಹಕ ಲಾಗಿನ್",
+        "nav_logout": "ಲಾಗ್ ಔಟ್",
+        "welcome_subtitle": "ಒಂಟಿಕೊಪ್ಪಲ್ ಅಮಾವಾಸ್ಯಾಂತ ಪಂಚಾಂಗ, ಸೌರಮಾನ ಮತ್ತು ಗ್ರೆಗೋರಿಯನ್ ಪೂಜಾ ವೇಳಾಪಟ್ಟಿ",
+        "devotee_name": "ಭಕ್ತರ ಹೆಸರು",
+        "gotra": "ಗೋತ್ರ",
+        "janma_nakshatra": "ಜನ್ಮ ನಕ್ಷತ್ರ",
+        "rashi": "ರಾಶಿ",
+        "phone": "ದೂರವಾಣಿ / ಮೊಬೈಲ್",
+        "email": "ಇಮೇಲ್",
+        "address": "ವಿಳಾಸ",
+        "preferred_lang": "ಸಂಕಲ್ಪ / ರಸೀದಿ ಭಾಷೆ",
+        "pooja_category": "ಪೂಜಾ ವಿಧ",
+        "pooja_name": "ಪೂಜೆ / ಸೇವೆಯ ಹೆಸರು",
+        "sankalpa_notes": "ಸಂಕಲ್ಪ / ಕುಟುಂಬದ ವಿವರ (ಯಾವುದೇ ಭಾರತೀಯ ಭಾಷೆ ಅಥವಾ ಇಂಗ್ಲಿಷ್)",
+        "frequency": "ಪುನರಾವರ್ತನೆ",
+        "freq_yearly": "ವಾರ್ಷಿಕ",
+        "freq_monthly": "ಮಾಸಿಕ",
+        "freq_weekly": "ವಾರದ",
+        "calendar_type": "ಪಂಚಾಂಗ / ಕ್ಯಾಲೆಂಡರ್ ನಿಯಮ",
+        "month_scope": "ತಿಂಗಳ ಆಯ್ಕೆ",
+        "lunar_month": "ಚಾಂದ್ರಮಾನ ಮಾಸ (ಅಮಾವಾಸ್ಯಾಂತ)",
+        "solar_month": "ಸೌರಮಾನ ಮಾಸ",
+        "gregorian_month": "ಗ್ರೆಗೋರಿಯನ್ ತಿಂಗಳು",
+        "gregorian_day": "ಗ್ರೆಗೋರಿಯನ್ ದಿನಾಂಕ (1-31)",
+        "solar_tedi": "ಸೌರ ತೇದಿ (1-32)",
+        "paksha": "ಪಕ್ಷ",
+        "tithi": "ತಿಥಿ",
+        "nakshatra": "ನಕ್ಷತ್ರ",
+        "weekday": "ವಾರ",
+        "adhika_preference": "ಅಧಿಕ ಮಾಸ ಬಂದಾಗ",
+        "save_entry": "ನೋಂದಣಿ ಉಳಿಸಿ",
+        "update_entry": "ನೋಂದಣಿ ನವೀಕರಿಸಿ",
+        "generate_report": "ಮಾಸಿಕ ವರದಿ ಪಡೆಯಿರಿ",
+        "report_year": "ವರ್ಷ",
+        "report_month": "ತಿಂಗಳು",
+        "pooja_date_col": "ಪೂಜಾ ದಿನಾಂಕ (yyyy-MM-dd)",
+        "doubt_badge": "ನಿರ್ವಾಹಕರ ನಿರ್ಧಾರ ಅಗತ್ಯ",
+        "resolved_badge": "ನಿರ್ವಾಹಕರಿಂದ ದೃಢೀಕೃತ",
+        "choose_date": "ದಿನಾಂಕ ಆಯ್ಕೆಮಾಡಿ",
+        "confirm_date": "ದೃಢೀಕರಿಸಿ",
+        "clear_override": "ಮರುಹೊಂದಿಸಿ",
+        "export_csv": "CSV ಡೌನ್‌ಲೋಡ್",
+        "print_report": "ಮುದ್ರಿಸಿ",
+        "admin_required": "ಹೊಸ ನೋಂದಣಿ ಮತ್ತು ಸಂದಿಗ್ಧ ದಿನಾಂಕಗಳನ್ನು ದೃಢೀಕರಿಸಲು ನಿರ್ವಾಹಕರ ಲಾಗಿನ್ ಅಗತ್ಯವಿದೆ.",
+        "db_mode": "ಡೇಟಾಬೇಸ್",
+        "temple_location": "ದೇವಸ್ಥಾನದ ಸ್ಥಳ",
+    },
+    "sa": {
+        "app_title": "मन्दिर वार्षिक एवं शाश्वत पूजा प्रबन्धनम्",
+        "nav_dashboard": "मुख्यपृष्ठम्",
+        "nav_register": "नूतन पूजा पञ्जीकरणम्",
+        "nav_devotees": "भक्तसूची",
+        "nav_reports": "मासिक प्रतिवेदनम्",
+        "nav_explorer": "पञ्चाङ्ग दर्शकः",
+        "nav_settings": "मन्दिर विन्यासः",
+        "nav_login": "प्रबन्धक प्रवेशः",
+        "nav_logout": "निर्गमः",
+        "welcome_subtitle": "ओण्टिकोप्पल् अमावास्यान्त पञ्चाङ्ग, सौर एवं ग्रेगोरियन पूजा गणना",
+        "devotee_name": "भक्त नाम",
+        "gotra": "गोत्रम्",
+        "janma_nakshatra": "जन्म नक्षत्रम्",
+        "rashi": "राशिः",
+        "phone": "दूरभाषः",
+        "email": "ईमेल",
+        "address": "सङ्केतः / पता",
+        "preferred_lang": "सङ्कल्प भाषा",
+        "pooja_category": "पूजा वर्गः",
+        "pooja_name": "पूजा / सेवा नाम",
+        "sankalpa_notes": "सङ्कल्प विवरणम् (भारतीय भाषा वा आङ्ग्लभाषा)",
+        "frequency": "आवृत्तिः",
+        "freq_yearly": "वार्षिकम्",
+        "freq_monthly": "मासिकम्",
+        "freq_weekly": "साप्ताहिकम्",
+        "calendar_type": "पञ्चाङ्ग नियमः",
+        "month_scope": "मास चयनम्",
+        "lunar_month": "चान्द्रमासः (अमावास्यान्त)",
+        "solar_month": "सौरमासः",
+        "gregorian_month": "ग्रेगोरियन मासः",
+        "gregorian_day": "ग्रेगोरियन दिनाङ्कः (1-31)",
+        "solar_tedi": "सौर तेदि (1-32)",
+        "paksha": "पक्षः",
+        "tithi": "तिथिः",
+        "nakshatra": "नक्षत्रम्",
+        "weekday": "वासरः",
+        "adhika_preference": "अधिकमास नियमः",
+        "save_entry": "पञ्जीकरणं रक्षतु",
+        "update_entry": "अद्यतनं करोतु",
+        "generate_report": "मासिक प्रतिवेदनं रचयतु",
+        "report_year": "वर्षम्",
+        "report_month": "मासः",
+        "pooja_date_col": "पूजा दिनाङ्कः (yyyy-MM-dd)",
+        "doubt_badge": "प्रबन्धक निर्णयः आवश्यकः",
+        "resolved_badge": "प्रबन्धकेन निश्चितम्",
+        "choose_date": "दिनाङ्कं चिनोतु",
+        "confirm_date": "निश्चिनोतु",
+        "clear_override": "पुनः स्थापयतु",
+        "export_csv": "CSV निर्यातः",
+        "print_report": "मुद्रणम्",
+        "admin_required": "नूतन प्रवेशाय तथा सन्दिग्ध दिनाङ्क निर्णयाय प्रबन्धक प्रवेशः आवश्यकः।",
+        "db_mode": "दत्तांशकोशः",
+        "temple_location": "मन्दिर स्थानम्",
+    },
+}
+
+
+def t(key: str, lang: str = "en") -> str:
+    lang = lang if lang in SUPPORTED_LANGUAGES else "en"
+    return UI_STRINGS.get(lang, UI_STRINGS["en"]).get(key, UI_STRINGS["en"].get(key, key))
+
+
+def label_lunar_month(month_num: int, lang: str = "en") -> str:
+    lang = lang if lang in SUPPORTED_LANGUAGES else "en"
+    return LUNAR_MONTHS.get(month_num, {}).get(lang, str(month_num))
+
+
+def label_solar_month(month_num: int, lang: str = "en") -> str:
+    lang = lang if lang in SUPPORTED_LANGUAGES else "en"
+    return SOLAR_MONTHS.get(month_num, {}).get(lang, str(month_num))
+
+
+def label_gregorian_month(month_num: int, lang: str = "en") -> str:
+    lang = lang if lang in SUPPORTED_LANGUAGES else "en"
+    return GREGORIAN_MONTHS.get(month_num, {}).get(lang, str(month_num))
+
+
+def label_tithi(paksha: str, tithi_num: int, lang: str = "en") -> str:
+    lang = lang if lang in SUPPORTED_LANGUAGES else "en"
+    if tithi_num == 15 and paksha in TITHI_15_NAMES:
+        return TITHI_15_NAMES[paksha].get(lang, "Purnima/Amavasya")
+    return TITHIS.get(tithi_num, {}).get(lang, str(tithi_num))
+
+
+def label_nakshatra(nak_num: int, lang: str = "en") -> str:
+    lang = lang if lang in SUPPORTED_LANGUAGES else "en"
+    return NAKSHATRAS.get(nak_num, {}).get(lang, str(nak_num))
+
+
+def label_paksha(paksha: str, lang: str = "en") -> str:
+    lang = lang if lang in SUPPORTED_LANGUAGES else "en"
+    return PAKSHAS.get(paksha, {}).get(lang, paksha)
+
+
+def label_weekday(wd: int, lang: str = "en") -> str:
+    lang = lang if lang in SUPPORTED_LANGUAGES else "en"
+    return WEEKDAYS.get(wd, {}).get(lang, str(wd))
+
+
+def label_calendar_type(cal_type: str, lang: str = "en") -> str:
+    lang = lang if lang in SUPPORTED_LANGUAGES else "en"
+    for key, labels in CALENDAR_TYPES:
+        if key == cal_type:
+            return labels.get(lang, labels["en"])
+    return cal_type

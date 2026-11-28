@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="grid grid-4" style="margin-bottom: 20px;">
+  <div class="stat-card">
+    <div class="stat-value">{{ active_devotees }}</div>
+    <div class="stat-label">Active Devotee Registrations ({{ total_devotees }} total)</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-value">{{ report.total_count }}</div>
+    <div class="stat-label">Poojas in {{ label_gregorian_month(today.month) }} {{ today.year }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-value">{{ report.needs_decision_count }}</div>
+    <div class="stat-label">{{ t('doubt_badge') }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-value date-mono">{{ today_str }}</div>
+    <div class="stat-label">Today's Gregorian Date</div>
+  </div>
+</div>
+
+{% if today_panchanga %}
+<div class="card">
+  <div class="card-header">
+    <h3>Today's Ontikoppal Panchanga ({{ today_str }})</h3>
+    <a href="/panchanga?year={{ today.year }}&month={{ today.month }}" class="btn btn-sm btn-secondary">{{ t('nav_explorer') }}</a>
+  </div>
+  <div class="grid grid-4">
+    <div>
+      <div class="small-muted">{{ t('lunar_month') }}</div>
+      <strong>{% if today_panchanga.is_adhika_month %}Adhika {% endif %}{{ label_lunar_month(today_panchanga.lunar_month) }}</strong>
+    </div>
+    <div>
+      <div class="small-muted">{{ t('paksha') }} &amp; {{ t('tithi') }} (Sunrise)</div>
+      <strong>{{ label_paksha(today_panchanga.paksha) }} {{ label_tithi(today_panchanga.paksha, today_panchanga.tithi_15) }}</strong>
+    </div>
+    <div>
+      <div class="small-muted">{{ t('nakshatra') }} (Sunrise)</div>
+      <strong>{{ label_nakshatra(today_panchanga.nakshatra) }}</strong>
+    </div>
+    <div>
+      <div class="small-muted">{{ t('solar_month') }} / Sunrise / Moonrise</div>
+      <strong>{{ label_solar_month(today_panchanga.solar_month) }} Tedi {{ today_panchanga.solar_tedi }}</strong>
+      <div class="small-muted">Sunrise {{ today_panchanga.sunrise_ist }} | Moonrise {{ today_panchanga.moonrise_ist or 'No rise' }}</div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<div class="card">
+  <div class="card-header">
+    <h3>This Month's Pooja Schedule ({{ label_gregorian_month(today.month) }} {{ today.year }})</h3>
+    <div style="display:flex; gap:8px;">
+      <a href="/reports?year={{ today.year }}&month={{ today.month }}" class="btn btn-sm btn-primary">{{ t('nav_reports') }}</a>
+      <a href="/devotees/new" class="btn btn-sm btn-accent">+ {{ t('nav_register') }}</a>
+    </div>
+  </div>
+  {% if report.needs_decision_count > 0 %}
+    <div class="alert alert-warning">
+      <strong>{{ report.needs_decision_count }}</strong> pooja date(s) this month have Panchanga ambiguity (Vriddhi, Kshaya, multiple occurrences, or boundary transition) and need Administrator decision in <a href="/reports?year={{ today.year }}&month={{ today.month }}&only_doubts=true">Monthly Report</a>.
+    </div>
+  {% endif %}
+  {% if report.rows %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>{{ t('pooja_date_col') }}</th>
+            <th>{{ t('devotee_name') }}</th>
+            <th>{{ t('pooja_name') }}</th>
+            <th>{{ t('calendar_type') }}</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in report.rows[:15] %}
+            <tr class="{% if r.needs_decision %}row-doubt{% endif %}">
+              <td class="date-mono">{{ r.final_date }}</td>
+              <td><strong>{{ r.devotee_name }}</strong> {% if r.gotra %}<span class="small-muted">({{ r.gotra }})</span>{% endif %}</td>
+              <td>{{ r.pooja_name }}</td>
+              <td>{{ r.rule_summary }}</td>
+              <td>
+                {% if r.is_resolved %}
+                  <span class="badge badge-success">{{ t('resolved_badge') }}</span>
+                {% elif r.needs_decision %}
+                  <span class="badge badge-warning">{{ t('doubt_badge') }}</span>
+                {% else %}
+                  <span class="badge badge-success">Confirmed</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="small-muted">No poojas scheduled for this month yet. <a href="/devotees/new">Register the first devotee</a>.</p>
+  {% endif %}
+</div>
+{% endblock %}

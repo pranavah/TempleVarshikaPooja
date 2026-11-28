@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block content %}
+{% if msg == 'saved' %}
+  <div class="alert alert-success">Temple coordinates and Panchanga settings updated. All reports will now calculate using these coordinates.</div>
+{% endif %}
+
+<div class="card" style="max-width: 780px; margin: 0 auto;">
+  <div class="card-header">
+    <h2>{{ t('nav_settings') }}</h2>
+  </div>
+
+  <div class="form-group" style="margin-bottom: 16px;">
+    <label for="city_preset">Quick Fill City Coordinates (or enter custom coordinates below)</label>
+    <select id="city_preset" onchange="applyCityPreset(this)">
+      <option value="">-- Select a city preset --</option>
+      {% for p in presets %}
+        <option value="{{ p.name }}" data-lat="{{ p.lat }}" data-lon="{{ p.lon }}" data-elev="{{ p.elev }}" data-tz="{{ p.tz }}">
+          {{ p.name }} ({{ p.lat }}, {{ p.lon }})
+        </option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <form method="post" action="/settings">
+    <div class="form-grid">
+      <div class="form-group full">
+        <label for="temple_name">Temple / Trust Name</label>
+        <input type="text" id="temple_name" name="temple_name" required value="{{ settings.get('temple_name', '') }}" />
+      </div>
+      <div class="form-group">
+        <label for="city">Temple City / Region Label</label>
+        <input type="text" id="city" name="city" required value="{{ settings.get('city', '') }}" />
+      </div>
+      <div class="form-group">
+        <label for="timezone">Timezone (IANA)</label>
+        <input type="text" id="timezone" name="timezone" required value="{{ settings.get('timezone', 'Asia/Kolkata') }}" />
+      </div>
+      <div class="form-group">
+        <label for="latitude">Latitude (Decimal Degrees, North +)</label>
+        <input type="number" step="0.0001" id="latitude" name="latitude" required value="{{ settings.get('latitude', 12.2958) }}" />
+      </div>
+      <div class="form-group">
+        <label for="longitude">Longitude (Decimal Degrees, East +)</label>
+        <input type="number" step="0.0001" id="longitude" name="longitude" required value="{{ settings.get('longitude', 76.6394) }}" />
+      </div>
+      <div class="form-group">
+        <label for="elevation">Elevation (meters above sea level)</label>
+        <input type="number" step="1" id="elevation" name="elevation" value="{{ settings.get('elevation', 760.0) }}" />
+      </div>
+      <div class="form-group">
+        <label for="ayanamsa">Ayanamsa</label>
+        <select id="ayanamsa" name="ayanamsa">
+          <option value="lahiri" {% if settings.get('ayanamsa', 'lahiri') == 'lahiri' %}selected{% endif %}>Lahiri / Chitrapaksha (Ontikoppal / Drik Standard)</option>
+          <option value="raman" {% if settings.get('ayanamsa') == 'raman' %}selected{% endif %}>B.V. Raman</option>
+          <option value="krishnamurti" {% if settings.get('ayanamsa') == 'krishnamurti' %}selected{% endif %}>KP (Krishnamurti)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="solar_rule">Solar Month (Sankranti) Day Rule</label>
+        <select id="solar_rule" name="solar_rule">
+          <option value="sunset" {% if settings.get('solar_rule', 'sunset') == 'sunset' %}selected{% endif %}>Sankranti before Sunset (South Indian / Karnataka Standard)</option>
+          <option value="sunrise" {% if settings.get('solar_rule') == 'sunrise' %}selected{% endif %}>Sankranti before Sunrise</option>
+          <option value="midnight" {% if settings.get('solar_rule') == 'midnight' %}selected{% endif %}>Civil Midnight</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="default_ui_lang">Default UI Language</label>
+        <select id="default_ui_lang" name="default_ui_lang">
+          {% for code, name in language_names.items() %}
+            <option value="{{ code }}" {% if settings.get('default_ui_lang', 'en') == code %}selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+
+    <div style="margin-top: 20px;">
+      <button type="submit" class="btn btn-primary">Save Temple Settings</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

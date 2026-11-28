@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block content %}
+{% if msg == 'created' %}
+  <div class="alert alert-success">Devotee pooja registration saved successfully.</div>
+{% elif msg == 'updated' %}
+  <div class="alert alert-success">Devotee registration updated successfully.</div>
+{% elif msg == 'deleted' %}
+  <div class="alert alert-warning">Devotee registration deleted.</div>
+{% endif %}
+
+<div class="card">
+  <div class="card-header">
+    <h2>{{ t('nav_devotees') }} ({{ devotees | length }})</h2>
+    <a href="/devotees/new" class="btn btn-primary">+ {{ t('nav_register') }}</a>
+  </div>
+
+  <form method="get" action="/devotees" class="form-grid" style="margin-bottom: 16px;">
+    <div class="form-group">
+      <input type="text" name="q" value="{{ q }}" placeholder="Search name, gotra, phone, pooja..." />
+    </div>
+    <div class="form-group">
+      <select name="calendar_type">
+        <option value="">All Calendar Rules</option>
+        {% for ct in calendar_types %}
+          <option value="{{ ct.value }}" {% if selected_cal_type == ct.value %}selected{% endif %}>{{ ct.label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-group" style="flex-direction: row; align-items: center;">
+      <button type="submit" class="btn btn-secondary">Filter</button>
+      <a href="/devotees" class="btn btn-secondary">Reset</a>
+    </div>
+  </form>
+
+  {% if devotees %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>{{ t('devotee_name') }}</th>
+            <th>{{ t('gotra') }} / {{ t('janma_nakshatra') }}</th>
+            <th>{{ t('pooja_name') }}</th>
+            <th>Pooja Schedule Rule</th>
+            <th>Language</th>
+            <th>Status</th>
+            {% if admin %}<th>Actions</th>{% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for d in devotees %}
+            <tr>
+              <td>
+                <strong>{{ d.name }}</strong>
+                {% if d.phone %}<div class="small-muted">{{ d.phone }}</div>{% endif %}
+                {% if d.sankalpa_notes %}<div class="small-muted">{{ d.sankalpa_notes }}</div>{% endif %}
+              </td>
+              <td>
+                {{ d.gotra or '-' }}
+                {% if d.janma_nakshatra %}<div class="small-muted">{{ d.janma_nakshatra }}</div>{% endif %}
+              </td>
+              <td>
+                {{ d.pooja_name }}
+                <div class="small-muted">{{ d.pooja_category }}</div>
+              </td>
+              <td>{{ d.rule_summary }}</td>
+              <td>{{ d.preferred_language }}</td>
+              <td>
+                {% if d.active %}
+                  <span class="badge badge-success">Active</span>
+                {% else %}
+                  <span class="badge badge-muted">Paused</span>
+                {% endif %}
+              </td>
+              {% if admin %}
+                <td style="white-space: nowrap;">
+                  <a href="/devotees/{{ d.id }}/edit" class="btn btn-sm btn-secondary">Edit</a>
+                  <form method="post" action="/devotees/{{ d.id }}/delete" style="display: inline;" onsubmit="return confirm('Delete this devotee registration?');">
+                    <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+                  </form>
+                </td>
+              {% endif %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="small-muted">No devotee registrations found.</p>
+  {% endif %}
+</div>
+{% endblock %}
