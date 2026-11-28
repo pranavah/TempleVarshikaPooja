@@ -22,6 +22,13 @@ def _make_test_client(tmp_path: Path) -> TestClient:
         default_admin_username="admin",
         default_admin_password="secret123",
         default_temple_name="Sri Test Temple",
+        default_temple_name_kn="ಶ್ರೀ ಪರೀಕ್ಷಾ ದೇವಸ್ಥಾನ",
+        default_temple_name_sa="श्री परीक्षा मन्दिरम्",
+        default_organization_type="trust",
+        default_organization_name="",
+        default_temple_address="",
+        default_temple_phone="",
+        default_temple_email="",
         default_city="Mysuru",
         default_latitude=12.2958,
         default_longitude=76.6394,
@@ -175,11 +182,18 @@ def test_full_devotee_crud_multilingual_and_report_override(tmp_path: Path) -> N
     assert sa_resp.status_code == 200
     assert "मन्दिर वार्षिक एवं शाश्वत पूजा प्रबन्धनम्" in sa_resp.text
 
-    # Update temple settings to custom coordinates
+    # Update temple identity, contact info, and custom coordinates
     set_resp = client.post(
         "/settings",
         data={
-            "temple_name": "Sri Udupi Temple",
+            "temple_name_en": "Sri Krishna Temple",
+            "temple_name_kn": "ಶ್ರೀ ಕೃಷ್ಣ ದೇವಸ್ಥಾನ",
+            "temple_name_sa": "श्री कृष्ण मन्दिरम्",
+            "organization_type": "govt_undertaking",
+            "organization_name": "Karnataka Endowment Dept",
+            "temple_address": "Car Street, Udupi 576101",
+            "temple_phone": "+91 820 2520598",
+            "temple_email": "info@udupitemple.org",
             "city": "Udupi",
             "latitude": "13.3409",
             "longitude": "74.7421",
@@ -192,4 +206,22 @@ def test_full_devotee_crud_multilingual_and_report_override(tmp_path: Path) -> N
         follow_redirects=True,
     )
     assert set_resp.status_code == 200
-    assert "Sri Udupi Temple" in set_resp.text
+    assert "Karnataka Endowment Dept" in set_resp.text
+    assert "Car Street, Udupi 576101" in set_resp.text
+    assert "+91 820 2520598" in set_resp.text
+    assert "info@udupitemple.org" in set_resp.text
+
+    # Verify English, Kannada, and Sanskrit temple names render in the page heading
+    en_home = client.get("/set-lang/en?next=/", follow_redirects=True)
+    assert "Sri Krishna Temple" in en_home.text
+    assert "Govt Undertaking" in en_home.text
+
+    kn_home = client.get("/set-lang/kn?next=/", follow_redirects=True)
+    assert "ಶ್ರೀ ಕೃಷ್ಣ ದೇವಸ್ಥಾನ" in kn_home.text
+
+    sa_home = client.get("/set-lang/sa?next=/", follow_redirects=True)
+    assert "श्री कृष्ण मन्दिरम्" in sa_home.text
+
+    rep_home = client.get("/reports?year=2026&month=11")
+    assert "Car Street, Udupi 576101" in rep_home.text
+    assert "+91 820 2520598" in rep_home.text

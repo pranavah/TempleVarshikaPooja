@@ -407,6 +407,22 @@ def label_weekday(wd: int, lang: str = "en") -> str:
     return WEEKDAYS.get(wd, {}).get(lang, str(wd))
 
 
+ORGANIZATION_TYPES = [
+    ("trust", {"en": "Trust", "kn": "ಟ್ರಸ್ಟ್", "sa": "न्यासः (Trust)"}),
+    ("society", {"en": "Society", "kn": "ಸೊಸೈಟಿ (ಸಂಘ)", "sa": "समितिः (Society)"}),
+    ("govt_undertaking", {"en": "Govt Undertaking", "kn": "ಸರ್ಕಾರಿ ಸ್ವಾಮ್ಯದ ಸಂಸ್ಥೆ", "sa": "सर्वकार अधीनम् (Govt Undertaking)"}),
+    ("other", {"en": "Other", "kn": "ಇತರ", "sa": "अन्यत्"}),
+]
+
+
+def label_organization_type(org_type: str, lang: str = "en") -> str:
+    lang = lang if lang in SUPPORTED_LANGUAGES else "en"
+    for key, labels in ORGANIZATION_TYPES:
+        if key == org_type:
+            return labels.get(lang, labels["en"])
+    return org_type
+
+
 def label_calendar_type(cal_type: str, lang: str = "en") -> str:
     lang = lang if lang in SUPPORTED_LANGUAGES else "en"
     for key, labels in CALENDAR_TYPES:

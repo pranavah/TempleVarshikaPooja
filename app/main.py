@@ -29,6 +29,7 @@ from app.i18n import (
     LANGUAGE_NAMES,
     LUNAR_MONTHS,
     NAKSHATRAS,
+    ORGANIZATION_TYPES,
     PAKSHAS,
     SOLAR_MONTHS,
     SUPPORTED_LANGUAGES,
@@ -37,6 +38,7 @@ from app.i18n import (
     label_gregorian_month,
     label_lunar_month,
     label_nakshatra,
+    label_organization_type,
     label_paksha,
     label_solar_month,
     label_tithi,
@@ -92,10 +94,28 @@ def create_app(
         dl = settings.get("default_ui_lang", "en")
         return dl if dl in SUPPORTED_LANGUAGES else "en"
 
+    def _resolve_temple_display_name(settings: dict[str, Any], lang: str) -> str:
+        candidates = [
+            settings.get(f"temple_name_{lang}", ""),
+            settings.get("temple_name_en", ""),
+            settings.get("temple_name", ""),
+            settings.get("temple_name_kn", ""),
+            settings.get("temple_name_sa", ""),
+        ]
+        for c in candidates:
+            if c and str(c).strip():
+                return str(c).strip()
+        return "Sri Temple Trust"
+
     def base_ctx(request: Request, active_page: str = "") -> dict[str, Any]:
         lang = get_lang(request)
         admin = get_current_admin(request, cfg.secret_key)
         settings = db.get_settings()
+        temple_display_name = _resolve_temple_display_name(settings, lang)
+        org_type = settings.get("organization_type", "trust")
+        org_type_label = label_organization_type(org_type, lang) if org_type else ""
+        org_name = str(settings.get("organization_name", "")).strip()
+        temple_org_label = f"{org_name} ({org_type_label})" if org_name and org_type_label else (org_name or org_type_label)
         return {
             "request": request,
             "lang": lang,
@@ -104,6 +124,12 @@ def create_app(
             "supported_languages": SUPPORTED_LANGUAGES,
             "admin": admin,
             "settings": settings,
+            "temple_display_name": temple_display_name,
+            "temple_org_label": temple_org_label,
+            "organization_types": [
+                {"value": k, "label": labels.get(lang, labels["en"])}
+                for k, labels in ORGANIZATION_TYPES
+            ],
             "db_mode": db.mode_label,
             "active_page": active_page,
             "calendar_types": [
@@ -551,7 +577,15 @@ def create_app(
     @app.post("/settings")
     def settings_submit(
         request: Request,
-        temple_name: str = Form(...),
+        temple_name_en: str = Form(""),
+        temple_name_kn: str = Form(""),
+        temple_name_sa: str = Form(""),
+        temple_name: str = Form(""),
+        organization_type: str = Form("trust"),
+        organization_name: str = Form(""),
+        temple_address: str = Form(""),
+        temple_phone: str = Form(""),
+        temple_email: str = Form(""),
         city: str = Form(...),
         latitude: float = Form(...),
         longitude: float = Form(...),
@@ -565,8 +599,23 @@ def create_app(
         if isinstance(auth, RedirectResponse):
             return auth
 
+        en_name = (
+            temple_name_en.strip()
+            or temple_name.strip()
+            or temple_name_kn.strip()
+            or temple_name_sa.strip()
+            or "Sri Temple Trust"
+        )
         db.update_settings({
-            "temple_name": temple_name.strip(),
+            "temple_name": en_name,
+            "temple_name_en": temple_name_en.strip() or temple_name.strip(),
+            "temple_name_kn": temple_name_kn.strip(),
+            "temple_name_sa": temple_name_sa.strip(),
+            "organization_type": organization_type.strip() or "trust",
+            "organization_name": organization_name.strip(),
+            "temple_address": temple_address.strip(),
+            "temple_phone": temple_phone.strip(),
+            "temple_email": temple_email.strip(),
             "city": city.strip(),
             "latitude": latitude,
             "longitude": longitude,

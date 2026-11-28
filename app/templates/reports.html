@@ -50,8 +50,15 @@
 <div class="card">
   <div class="card-header">
     <div>
-      <h3>{{ settings.get('temple_name', 'Sri Temple Trust') }} — {{ label_gregorian_month(selected_month) }} {{ selected_year }} Pooja Report</h3>
-      <div class="small-muted">{{ report.location.city }} | Total Scheduled: <strong>{{ report.total_count }}</strong> | {{ t('doubt_badge') }}: <strong>{{ report.needs_decision_count }}</strong> | {{ t('resolved_badge') }}: <strong>{{ report.resolved_count }}</strong></div>
+      <h3>{{ temple_display_name }} — {{ label_gregorian_month(selected_month) }} {{ selected_year }} Pooja Report</h3>
+      <div class="small-muted">
+        {% if temple_org_label %}{{ temple_org_label }} | {% endif %}
+        {% if settings.get('temple_address') %}{{ settings.get('temple_address') }} | {% endif %}
+        {% if settings.get('temple_phone') %}Tel: {{ settings.get('temple_phone') }} | {% endif %}
+        {% if settings.get('temple_email') %}{{ settings.get('temple_email') }} | {% endif %}
+        {{ report.location.city }}
+      </div>
+      <div class="small-muted">Total Scheduled: <strong>{{ report.total_count }}</strong> | {{ t('doubt_badge') }}: <strong>{{ report.needs_decision_count }}</strong> | {{ t('resolved_badge') }}: <strong>{{ report.resolved_count }}</strong></div>
     </div>
   </div>
 

@@ -22,6 +22,13 @@ class AppConfig:
     default_admin_username: str
     default_admin_password: str
     default_temple_name: str
+    default_temple_name_kn: str
+    default_temple_name_sa: str
+    default_organization_type: str
+    default_organization_name: str
+    default_temple_address: str
+    default_temple_phone: str
+    default_temple_email: str
     default_city: str
     default_latitude: float
     default_longitude: float
@@ -42,7 +49,14 @@ def get_config() -> AppConfig:
         mock_data_file=Path(os.getenv("MOCK_DATA_FILE", str(data_dir / "local_db.json"))),
         default_admin_username=os.getenv("ADMIN_USERNAME", "admin"),
         default_admin_password=os.getenv("ADMIN_PASSWORD", "temple123"),
-        default_temple_name=os.getenv("TEMPLE_NAME", "Sri Temple Trust"),
+        default_temple_name=os.getenv("TEMPLE_NAME_EN", os.getenv("TEMPLE_NAME", "Sri Temple Trust")),
+        default_temple_name_kn=os.getenv("TEMPLE_NAME_KN", ""),
+        default_temple_name_sa=os.getenv("TEMPLE_NAME_SA", ""),
+        default_organization_type=os.getenv("TEMPLE_ORG_TYPE", "trust"),
+        default_organization_name=os.getenv("TEMPLE_ORG_NAME", ""),
+        default_temple_address=os.getenv("TEMPLE_ADDRESS", ""),
+        default_temple_phone=os.getenv("TEMPLE_PHONE", ""),
+        default_temple_email=os.getenv("TEMPLE_EMAIL", ""),
         default_city=os.getenv("TEMPLE_CITY", "Mysuru (Ontikoppal Panchanga)"),
         default_latitude=float(os.getenv("TEMPLE_LATITUDE", "12.2958")),
         default_longitude=float(os.getenv("TEMPLE_LONGITUDE", "76.6394")),

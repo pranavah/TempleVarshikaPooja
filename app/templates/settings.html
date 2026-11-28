@@ -22,11 +22,49 @@
   </div>
 
   <form method="post" action="/settings">
+    <h3 style="color: var(--primary); margin-top: 0;">Temple Identity &amp; Contact Information</h3>
     <div class="form-grid">
-      <div class="form-group full">
-        <label for="temple_name">Temple / Trust Name</label>
-        <input type="text" id="temple_name" name="temple_name" required value="{{ settings.get('temple_name', '') }}" />
+      <div class="form-group">
+        <label for="temple_name_en">Temple Name (English) *</label>
+        <input type="text" id="temple_name_en" name="temple_name_en" required value="{{ settings.get('temple_name_en', settings.get('temple_name', '')) }}" placeholder="e.g., Sri Lakshminarayana Temple" />
       </div>
+      <div class="form-group">
+        <label for="temple_name_kn">Temple Name (Kannada / ಕನ್ನಡ)</label>
+        <input type="text" id="temple_name_kn" name="temple_name_kn" value="{{ settings.get('temple_name_kn', '') }}" placeholder="ಉದಾ., ಶ್ರೀ ಲಕ್ಷ್ಮೀನಾರಾಯಣ ದೇವಸ್ಥಾನ" />
+      </div>
+      <div class="form-group">
+        <label for="temple_name_sa">Temple Name (Sanskrit / संस्कृतम्)</label>
+        <input type="text" id="temple_name_sa" name="temple_name_sa" value="{{ settings.get('temple_name_sa', '') }}" placeholder="उदा., श्री लक्ष्मीनारायण मन्दिरम्" />
+      </div>
+      <div class="form-group">
+        <label for="organization_type">Management Type (Trust / Society / Govt Undertaking)</label>
+        <select id="organization_type" name="organization_type">
+          {% for ot in organization_types %}
+            <option value="{{ ot.value }}" {% if settings.get('organization_type', 'trust') == ot.value %}selected{% endif %}>{{ ot.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="organization_name">Trust / Society / Undertaking Name</label>
+        <input type="text" id="organization_name" name="organization_name" value="{{ settings.get('organization_name', '') }}" placeholder="e.g., Sri Temple Seva Trust (Regd.)" />
+      </div>
+      <div class="form-group">
+        <label for="temple_phone">Temple Phone</label>
+        <input type="text" id="temple_phone" name="temple_phone" value="{{ settings.get('temple_phone', '') }}" placeholder="e.g., +91 821 2400100" />
+      </div>
+      <div class="form-group">
+        <label for="temple_email">Temple Email</label>
+        <input type="email" id="temple_email" name="temple_email" value="{{ settings.get('temple_email', '') }}" placeholder="e.g., office@temple.org" />
+      </div>
+      <div class="form-group full">
+        <label for="temple_address">Temple Address (UTF-8: English or Indian Language)</label>
+        <textarea id="temple_address" name="temple_address" rows="2" placeholder="Full temple postal address...">{{ settings.get('temple_address', '') }}</textarea>
+      </div>
+    </div>
+
+    <hr style="border: none; border-top: 1px solid var(--border); margin: 22px 0;" />
+    <h3 style="color: var(--primary); margin-top: 0;">Location &amp; Panchanga Configuration</h3>
+    <div class="form-grid">
       <div class="form-group">
         <label for="city">Temple City / Region Label</label>
         <input type="text" id="city" name="city" required value="{{ settings.get('city', '') }}" />

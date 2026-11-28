@@ -3,15 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>{{ t('app_title') }}</title>
+  <title>{{ temple_display_name }} — {{ t('app_title') }}</title>
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <h1>{{ settings.get('temple_name', 'Sri Temple Trust') }} — {{ t('app_title') }}</h1>
-        <div class="subtitle">{{ t('welcome_subtitle') }} | {{ settings.get('city', '') }}</div>
+        <h1>{{ temple_display_name }} — {{ t('app_title') }}</h1>
+        <div class="subtitle">
+          {% if temple_org_label %}<strong>{{ temple_org_label }}</strong>{% endif %}
+          {% if settings.get('temple_address') %} | {{ settings.get('temple_address') }}{% endif %}
+          {% if settings.get('temple_phone') %} | Tel: {{ settings.get('temple_phone') }}{% endif %}
+          {% if settings.get('temple_email') %} | Email: {{ settings.get('temple_email') }}{% endif %}
+          {% if not settings.get('temple_address') and settings.get('city') %} | {{ settings.get('city', '') }}{% endif %}
+        </div>
+        <div class="subtitle" style="opacity: 0.9;">{{ t('welcome_subtitle') }}</div>
       </div>
       <div class="topbar-controls">
         <div class="lang-switcher" title="UI Language">
@@ -55,8 +62,13 @@
   </main>
 
   <footer class="footer">
+    <span>
+      <strong>{{ temple_display_name }}</strong>{% if temple_org_label %} ({{ temple_org_label }}){% endif %}
+      {% if settings.get('temple_address') %} | {{ settings.get('temple_address') }}{% endif %}
+      {% if settings.get('temple_phone') %} | {{ settings.get('temple_phone') }}{% endif %}
+      {% if settings.get('temple_email') %} | {{ settings.get('temple_email') }}{% endif %}
+    </span>
     <span>{{ t('temple_location') }}: {{ settings.get('city', '') }} ({{ settings.get('latitude') }}, {{ settings.get('longitude') }})</span>
-    <span>Ontikoppal Amavasyanta &amp; Sauramana Panchanga Engine (Swiss Ephemeris)</span>
   </footer>
 
   <script src="/static/app.js"></script>
