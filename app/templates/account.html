@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block content %}
+{% if msg == 'password_updated' %}
+  <div class="alert alert-success">Password updated using salted scrypt encryption. All previous admin sessions have been invalidated.</div>
+{% elif msg == 'oauth_saved' %}
+  <div class="alert alert-success">Security profile and OAuth SSO settings saved. Client secrets are encrypted at rest.</div>
+{% endif %}
+{% if error %}
+  <div class="alert alert-danger">{{ error }}</div>
+{% endif %}
+
+<div class="grid grid-2">
+  <div class="card">
+    <div class="card-header">
+      <h2>Change Administrator Password</h2>
+    </div>
+    <p class="small-muted">
+      Passwords are stored as salted <strong>scrypt</strong> cryptographic hashes (never plaintext). Updating your password invalidates all older login sessions.
+    </p>
+    <form method="post" action="/account/password">
+      {% if has_local_password %}
+        <div class="form-group" style="margin-bottom: 12px;">
+          <label for="current_password">Current Password *</label>
+          <input type="password" id="current_password" name="current_password" required autocomplete="current-password" />
+        </div>
+      {% else %}
+        <div class="alert alert-warning">
+          Your account currently signs in via OAuth SSO. You may set an optional local backup password below.
+        </div>
+      {% endif %}
+      <div class="form-group" style="margin-bottom: 12px;">
+        <label for="new_password">New Password * (min 8 chars, letters + digits)</label>
+        <input type="password" id="new_password" name="new_password" required minlength="8" autocomplete="new-password" />
+      </div>
+      <div class="form-group" style="margin-bottom: 16px;">
+        <label for="confirm_password">Confirm New Password *</label>
+        <input type="password" id="confirm_password" name="confirm_password" required minlength="8" autocomplete="new-password" />
+      </div>
+      <button type="submit" class="btn btn-primary">Update Password</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h2>Active Security Measures</h2>
+    </div>
+    <ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px;">
+      <li><strong>Password Hashing:</strong> Salted <code>scrypt</code> (N=16384, r=8, p=1) with constant-time verification.</li>
+      <li><strong>OAuth Secret Encryption:</strong> Client secrets encrypted at rest (<code>enc:v1</code> stream + HMAC-SHA256 integrity tag).</li>
+      <li><strong>Session Tokens:</strong> HMAC-SHA256 signed <code>HttpOnly</code> cookies with 12-hour expiry and <code>token_version</code> revocation.</li>
+      <li><strong>Brute-Force Protection:</strong> Login rate-limiting locks repeated failures (5 attempts / 15 min).</li>
+      <li><strong>CSRF &amp; Browser Hardening:</strong> <code>SameSite=Lax</code>, same-origin check on POSTs, OAuth2 state validation, <code>X-Frame-Options: DENY</code>, <code>nosniff</code>.</li>
+      <li><strong>SSO Allowlist:</strong> Only explicitly listed authorized admin emails can sign in via Google or Zoho.</li>
+    </ul>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h2>Admin Profile &amp; Google / Zoho Sign-In (OAuth 2.0)</h2>
+  </div>
+  <form method="post" action="/account/oauth">
+    <div class="form-grid">
+      <div class="form-group">
+        <label for="display_name">Admin Display Name</label>
+        <input type="text" id="display_name" name="display_name" value="{{ admin_doc.get('display_name', '') }}" />
+      </div>
+      <div class="form-group">
+        <label for="admin_email">Admin Email (linked to this account)</label>
+        <input type="email" id="admin_email" name="admin_email" value="{{ admin_doc.get('email', '') }}" placeholder="admin@temple.org" />
+      </div>
+      <div class="form-group full">
+        <label for="oauth_allowed_emails">Authorized Admin Emails for Google / Zoho Sign-In (comma-separated)</label>
+        <input type="text" id="oauth_allowed_emails" name="oauth_allowed_emails" value="{{ settings.get('oauth_allowed_emails', '') }}" placeholder="trustee1@gmail.com, manager@temple.org" />
+      </div>
+    </div>
+
+    <hr style="border: none; border-top: 1px solid var(--border); margin: 20px 0;" />
+
+    <h3 style="color: var(--primary); margin-top: 0;">Google Sign-In Configuration</h3>
+    <div class="small-muted" style="margin-bottom: 10px;">
+      Authorized Redirect URI for Google Cloud Console: <code>{{ google_callback_url }}</code>
+    </div>
+    <div class="form-grid">
+      <div class="form-group">
+        <label style="display: flex; align-items: center; gap: 8px;">
+          <input type="checkbox" name="google_enabled" value="true" {% if oauth_cfg.google_enabled %}checked{% endif %} />
+          Enable Google Sign-In
+        </label>
+      </div>
+      <div class="form-group">
+        <label for="google_client_id">Google Client ID</label>
+        <input type="text" id="google_client_id" name="google_client_id" value="{{ oauth_cfg.google_client_id }}" placeholder="xxxx.apps.googleusercontent.com" />
+      </div>
+      <div class="form-group">
+        <label for="google_client_secret">Google Client Secret {% if oauth_cfg.google_has_secret %}<span class="badge badge-success">Encrypted Secret Saved</span>{% endif %}</label>
+        <input type="password" id="google_client_secret" name="google_client_secret" value="" placeholder="Leave blank to keep existing secret" autocomplete="off" />
+      </div>
+    </div>
+
+    <hr style="border: none; border-top: 1px solid var(--border); margin: 20px 0;" />
+
+    <h3 style="color: var(--primary); margin-top: 0;">Zoho Sign-In Configuration</h3>
+    <div class="small-muted" style="margin-bottom: 10px;">
+      Authorized Redirect URI for Zoho API Console: <code>{{ zoho_callback_url }}</code>
+    </div>
+    <div class="form-grid">
+      <div class="form-group">
+        <label style="display: flex; align-items: center; gap: 8px;">
+          <input type="checkbox" name="zoho_enabled" value="true" {% if oauth_cfg.zoho_enabled %}checked{% endif %} />
+          Enable Zoho Sign-In
+        </label>
+      </div>
+      <div class="form-group">
+        <label for="zoho_accounts_domain">Zoho Accounts Domain</label>
+        <select id="zoho_accounts_domain" name="zoho_accounts_domain">
+          {% for dom in ['https://accounts.zoho.in', 'https://accounts.zoho.com', 'https://accounts.zoho.eu', 'https://accounts.zoho.com.au'] %}
+            <option value="{{ dom }}" {% if oauth_cfg.zoho_accounts_domain == dom %}selected{% endif %}>{{ dom }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="zoho_client_id">Zoho Client ID</label>
+        <input type="text" id="zoho_client_id" name="zoho_client_id" value="{{ oauth_cfg.zoho_client_id }}" />
+      </div>
+      <div class="form-group">
+        <label for="zoho_client_secret">Zoho Client Secret {% if oauth_cfg.zoho_has_secret %}<span class="badge badge-success">Encrypted Secret Saved</span>{% endif %}</label>
+        <input type="password" id="zoho_client_secret" name="zoho_client_secret" value="" placeholder="Leave blank to keep existing secret" autocomplete="off" />
+      </div>
+    </div>
+
+    <div style="margin-top: 20px;">
+      <button type="submit" class="btn btn-primary">Save Security &amp; SSO Settings</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

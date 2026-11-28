@@ -7,17 +7,28 @@ import io
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
+import httpx
 from fastapi import FastAPI, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app.auth import (
+    OAUTH_STATE_COOKIE_NAME,
+    OAUTH_STATE_TTL_SECONDS,
     SESSION_COOKIE_NAME,
+    SESSION_TTL_SECONDS,
+    LoginRateLimiter,
+    create_oauth_state_token,
     create_session_token,
+    decrypt_secret,
+    encrypt_secret,
     get_current_admin,
+    hash_password,
+    validate_password_strength,
+    verify_oauth_state_token,
     verify_password,
 )
 from app.config import AppConfig, get_config
@@ -82,6 +93,27 @@ def create_app(
 
     app.state.cfg = cfg
     app.state.db = db
+    app.state.rate_limiter = LoginRateLimiter(max_attempts=5, window_seconds=900)
+    app.state.http_client_factory = lambda: httpx.AsyncClient(timeout=15.0)
+
+    @app.middleware("http")
+    async def security_headers_middleware(request: Request, call_next: Any) -> Any:
+        # Same-origin CSRF check on state-changing requests when browser sends Origin
+        if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+            origin = request.headers.get("origin")
+            host = request.headers.get("host")
+            if origin and host:
+                parsed_origin = urlparse(origin)
+                if parsed_origin.netloc and parsed_origin.netloc.lower() != host.lower():
+                    return HTMLResponse("Forbidden: cross-origin POST rejected.", status_code=403)
+
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        if request.url.path.startswith(("/login", "/account", "/settings", "/auth/")):
+            response.headers["Cache-Control"] = "no-store"
+        return response
 
     def get_lang(request: Request) -> str:
         ql = request.query_params.get("lang")
@@ -107,9 +139,85 @@ def create_app(
                 return str(c).strip()
         return "Sri Temple Trust"
 
+    def _get_verified_admin(request: Request) -> dict[str, Any] | None:
+        payload = get_current_admin(request, cfg.secret_key)
+        if not payload:
+            return None
+        admin_doc = db.get_admin_by_username(str(payload.get("u", "")))
+        if not admin_doc:
+            return None
+        if int(admin_doc.get("token_version", 1)) != int(payload.get("tv", 1)):
+            return None
+        return payload
+
+    def _cookie_is_secure(request: Request) -> bool:
+        return cfg.cookie_secure or request.url.scheme == "https"
+
+    def _set_admin_session_cookie(resp: Any, request: Request, admin_doc: dict[str, Any], provider: str) -> None:
+        token = create_session_token(
+            admin_doc["username"],
+            admin_doc.get("display_name", admin_doc["username"]),
+            cfg.secret_key,
+            token_version=int(admin_doc.get("token_version", 1)),
+            provider=provider,
+        )
+        resp.set_cookie(
+            SESSION_COOKIE_NAME,
+            token,
+            httponly=True,
+            secure=_cookie_is_secure(request),
+            samesite="lax",
+            max_age=SESSION_TTL_SECONDS,
+        )
+
+    def _get_oauth_config() -> dict[str, Any]:
+        settings = db.get_settings()
+        google_cid = str(settings.get("google_client_id", "") or cfg.google_client_id).strip()
+        google_sec = decrypt_secret(
+            str(settings.get("google_client_secret_enc", "")), cfg.secret_key
+        ) or cfg.google_client_secret
+        zoho_cid = str(settings.get("zoho_client_id", "") or cfg.zoho_client_id).strip()
+        zoho_sec = decrypt_secret(
+            str(settings.get("zoho_client_secret_enc", "")), cfg.secret_key
+        ) or cfg.zoho_client_secret
+        zoho_domain = str(settings.get("zoho_accounts_domain", "") or cfg.zoho_accounts_domain).strip().rstrip("/")
+        if not zoho_domain.startswith("https://"):
+            zoho_domain = "https://accounts.zoho.in"
+
+        google_enabled = bool(settings.get("google_enabled", bool(google_cid and google_sec)))
+        zoho_enabled = bool(settings.get("zoho_enabled", bool(zoho_cid and zoho_sec)))
+        allowed_raw = str(settings.get("oauth_allowed_emails", "") or cfg.oauth_allowed_emails)
+        allowed_emails = {
+            e.strip().lower() for e in allowed_raw.split(",") if e.strip()
+        }
+        return {
+            "google_enabled": google_enabled,
+            "google_client_id": google_cid,
+            "google_client_secret": google_sec,
+            "google_has_secret": bool(google_sec),
+            "google_ready": bool(google_enabled and google_cid and google_sec),
+            "zoho_enabled": zoho_enabled,
+            "zoho_client_id": zoho_cid,
+            "zoho_client_secret": zoho_sec,
+            "zoho_has_secret": bool(zoho_sec),
+            "zoho_accounts_domain": zoho_domain,
+            "zoho_ready": bool(zoho_enabled and zoho_cid and zoho_sec),
+            "allowed_emails": allowed_emails,
+        }
+
+    def _is_oauth_email_authorized(email: str, oauth_cfg: dict[str, Any]) -> bool:
+        norm = email.strip().lower()
+        if not norm:
+            return False
+        if norm in oauth_cfg["allowed_emails"]:
+            return True
+        if db.get_admin_by_email(norm) is not None:
+            return True
+        return False
+
     def base_ctx(request: Request, active_page: str = "") -> dict[str, Any]:
         lang = get_lang(request)
-        admin = get_current_admin(request, cfg.secret_key)
+        admin = _get_verified_admin(request)
         settings = db.get_settings()
         temple_display_name = _resolve_temple_display_name(settings, lang)
         org_type = settings.get("organization_type", "trust")
@@ -168,7 +276,7 @@ def create_app(
         }
 
     def require_admin_or_redirect(request: Request) -> dict[str, Any] | RedirectResponse:
-        admin = get_current_admin(request, cfg.secret_key)
+        admin = _get_verified_admin(request)
         if not admin:
             next_url = str(request.url.path)
             if request.url.query:
@@ -190,10 +298,13 @@ def create_app(
 
     # --- Auth ---
     @app.get("/login", response_class=HTMLResponse)
-    def login_page(request: Request, next: str = "/") -> HTMLResponse:
+    def login_page(request: Request, next: str = "/", error: str = "") -> HTMLResponse:
+        oauth_cfg = _get_oauth_config()
         ctx = base_ctx(request, "login")
         ctx["next_url"] = next if next.startswith("/") else "/"
-        ctx["error"] = ""
+        ctx["error"] = error
+        ctx["google_sso_ready"] = oauth_cfg["google_ready"]
+        ctx["zoho_sso_ready"] = oauth_cfg["zoho_ready"]
         return templates.TemplateResponse(request, "login.html", ctx)
 
     @app.post("/login", response_class=HTMLResponse)
@@ -203,27 +314,36 @@ def create_app(
         password: str = Form(...),
         next_url: str = Form("/"),
     ) -> Any:
-        admin_doc = db.get_admin_by_username(username.strip())
-        if not admin_doc or not verify_password(password, admin_doc.get("password_hash", "")):
+        ident = username.strip()
+        client_ip = request.client.host if request.client else "unknown"
+        rl_key = f"{client_ip}:{ident.lower()}"
+        oauth_cfg = _get_oauth_config()
+
+        blocked, retry_after = app.state.rate_limiter.is_blocked(rl_key)
+        if blocked:
+            ctx = base_ctx(request, "login")
+            ctx["next_url"] = next_url if next_url.startswith("/") else "/"
+            ctx["error"] = f"Too many failed login attempts. Try again in {retry_after} seconds."
+            ctx["google_sso_ready"] = oauth_cfg["google_ready"]
+            ctx["zoho_sso_ready"] = oauth_cfg["zoho_ready"]
+            return templates.TemplateResponse(request, "login.html", ctx, status_code=429)
+
+        admin_doc = db.get_admin_by_username(ident) or db.get_admin_by_email(ident)
+        if not admin_doc or not admin_doc.get("password_hash") or not verify_password(
+            password, admin_doc.get("password_hash", "")
+        ):
+            app.state.rate_limiter.record_failure(rl_key)
             ctx = base_ctx(request, "login")
             ctx["next_url"] = next_url if next_url.startswith("/") else "/"
             ctx["error"] = "Invalid username or password."
+            ctx["google_sso_ready"] = oauth_cfg["google_ready"]
+            ctx["zoho_sso_ready"] = oauth_cfg["zoho_ready"]
             return templates.TemplateResponse(request, "login.html", ctx, status_code=401)
 
-        token = create_session_token(
-            admin_doc["username"],
-            admin_doc.get("display_name", admin_doc["username"]),
-            cfg.secret_key,
-        )
+        app.state.rate_limiter.reset(rl_key)
         target = next_url if next_url.startswith("/") else "/"
         resp = RedirectResponse(url=target, status_code=303)
-        resp.set_cookie(
-            SESSION_COOKIE_NAME,
-            token,
-            httponly=True,
-            samesite="lax",
-            max_age=12 * 3600,
-        )
+        _set_admin_session_cookie(resp, request, admin_doc, provider="local")
         return resp
 
     @app.get("/logout")
@@ -232,6 +352,300 @@ def create_app(
         resp = RedirectResponse(url="/", status_code=303)
         resp.delete_cookie(SESSION_COOKIE_NAME)
         return resp
+
+    # --- OAuth2 SSO (Google & Zoho) ---
+    @app.get("/auth/google/login")
+    def auth_google_login(request: Request, next: str = "/") -> RedirectResponse:
+        oauth_cfg = _get_oauth_config()
+        if not oauth_cfg["google_ready"]:
+            return RedirectResponse(url="/login?error=Google+Sign-In+is+not+configured", status_code=303)
+        nonce, state_cookie = create_oauth_state_token("google", next, cfg.secret_key)
+        callback_url = str(request.url_for("auth_google_callback"))
+        params = urlencode({
+            "client_id": oauth_cfg["google_client_id"],
+            "redirect_uri": callback_url,
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": nonce,
+            "prompt": "select_account",
+        })
+        resp = RedirectResponse(url=f"https://accounts.google.com/o/oauth2/v2/auth?{params}", status_code=302)
+        resp.set_cookie(
+            OAUTH_STATE_COOKIE_NAME,
+            state_cookie,
+            httponly=True,
+            secure=_cookie_is_secure(request),
+            samesite="lax",
+            max_age=OAUTH_STATE_TTL_SECONDS,
+        )
+        return resp
+
+    @app.get("/auth/google/callback")
+    async def auth_google_callback(
+        request: Request,
+        code: str = "",
+        state: str = "",
+        error: str = "",
+    ) -> RedirectResponse:
+        if error or not code:
+            return RedirectResponse(url=f"/login?{urlencode({'error': error or 'Google sign-in cancelled'})}", status_code=303)
+        state_payload = verify_oauth_state_token(
+            request.cookies.get(OAUTH_STATE_COOKIE_NAME), state, "google", cfg.secret_key
+        )
+        if not state_payload:
+            return RedirectResponse(url="/login?error=Invalid+or+expired+OAuth+state", status_code=303)
+
+        oauth_cfg = _get_oauth_config()
+        if not oauth_cfg["google_ready"]:
+            return RedirectResponse(url="/login?error=Google+Sign-In+is+not+configured", status_code=303)
+
+        callback_url = str(request.url_for("auth_google_callback"))
+        async with app.state.http_client_factory() as client:
+            tok_resp = await client.post(
+                "https://oauth2.googleapis.com/token",
+                data={
+                    "code": code,
+                    "client_id": oauth_cfg["google_client_id"],
+                    "client_secret": oauth_cfg["google_client_secret"],
+                    "redirect_uri": callback_url,
+                    "grant_type": "authorization_code",
+                },
+            )
+            if tok_resp.status_code != 200:
+                return RedirectResponse(url="/login?error=Google+token+exchange+failed", status_code=303)
+            access_token = tok_resp.json().get("access_token", "")
+            user_resp = await client.get(
+                "https://openidconnect.googleapis.com/v1/userinfo",
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+            if user_resp.status_code != 200:
+                return RedirectResponse(url="/login?error=Failed+to+fetch+Google+profile", status_code=303)
+            userinfo = user_resp.json()
+
+        email = str(userinfo.get("email", "")).strip().lower()
+        if not userinfo.get("email_verified", False) or not _is_oauth_email_authorized(email, oauth_cfg):
+            return RedirectResponse(
+                url="/login?error=This+Google+account+is+not+authorized+as+an+administrator",
+                status_code=303,
+            )
+
+        admin_doc = db.upsert_oauth_admin(
+            email=email,
+            display_name=str(userinfo.get("name", email)),
+            provider="google",
+        )
+        resp = RedirectResponse(url=state_payload.get("next", "/"), status_code=303)
+        resp.delete_cookie(OAUTH_STATE_COOKIE_NAME)
+        _set_admin_session_cookie(resp, request, admin_doc, provider="google")
+        return resp
+
+    @app.get("/auth/zoho/login")
+    def auth_zoho_login(request: Request, next: str = "/") -> RedirectResponse:
+        oauth_cfg = _get_oauth_config()
+        if not oauth_cfg["zoho_ready"]:
+            return RedirectResponse(url="/login?error=Zoho+Sign-In+is+not+configured", status_code=303)
+        nonce, state_cookie = create_oauth_state_token("zoho", next, cfg.secret_key)
+        callback_url = str(request.url_for("auth_zoho_callback"))
+        params = urlencode({
+            "client_id": oauth_cfg["zoho_client_id"],
+            "redirect_uri": callback_url,
+            "response_type": "code",
+            "scope": "AaaServer.profile.READ",
+            "access_type": "online",
+            "state": nonce,
+        })
+        resp = RedirectResponse(
+            url=f"{oauth_cfg['zoho_accounts_domain']}/oauth/v2/auth?{params}",
+            status_code=302,
+        )
+        resp.set_cookie(
+            OAUTH_STATE_COOKIE_NAME,
+            state_cookie,
+            httponly=True,
+            secure=_cookie_is_secure(request),
+            samesite="lax",
+            max_age=OAUTH_STATE_TTL_SECONDS,
+        )
+        return resp
+
+    @app.get("/auth/zoho/callback")
+    async def auth_zoho_callback(
+        request: Request,
+        code: str = "",
+        state: str = "",
+        error: str = "",
+    ) -> RedirectResponse:
+        if error or not code:
+            return RedirectResponse(url=f"/login?{urlencode({'error': error or 'Zoho sign-in cancelled'})}", status_code=303)
+        state_payload = verify_oauth_state_token(
+            request.cookies.get(OAUTH_STATE_COOKIE_NAME), state, "zoho", cfg.secret_key
+        )
+        if not state_payload:
+            return RedirectResponse(url="/login?error=Invalid+or+expired+OAuth+state", status_code=303)
+
+        oauth_cfg = _get_oauth_config()
+        if not oauth_cfg["zoho_ready"]:
+            return RedirectResponse(url="/login?error=Zoho+Sign-In+is+not+configured", status_code=303)
+
+        callback_url = str(request.url_for("auth_zoho_callback"))
+        domain = oauth_cfg["zoho_accounts_domain"]
+        async with app.state.http_client_factory() as client:
+            tok_resp = await client.post(
+                f"{domain}/oauth/v2/token",
+                data={
+                    "code": code,
+                    "client_id": oauth_cfg["zoho_client_id"],
+                    "client_secret": oauth_cfg["zoho_client_secret"],
+                    "redirect_uri": callback_url,
+                    "grant_type": "authorization_code",
+                },
+            )
+            if tok_resp.status_code != 200:
+                return RedirectResponse(url="/login?error=Zoho+token+exchange+failed", status_code=303)
+            access_token = tok_resp.json().get("access_token", "")
+            if not access_token:
+                return RedirectResponse(url="/login?error=Zoho+access+token+missing", status_code=303)
+            user_resp = await client.get(
+                f"{domain}/oauth/user/info",
+                headers={"Authorization": f"Zoho-oauthtoken {access_token}"},
+            )
+            if user_resp.status_code != 200:
+                return RedirectResponse(url="/login?error=Failed+to+fetch+Zoho+profile", status_code=303)
+            userinfo = user_resp.json()
+
+        email = str(userinfo.get("Email", "") or userinfo.get("email", "")).strip().lower()
+        display_name = (
+            str(userinfo.get("Display_Name", "")).strip()
+            or f"{userinfo.get('First_Name', '')} {userinfo.get('Last_Name', '')}".strip()
+            or email
+        )
+        if not _is_oauth_email_authorized(email, oauth_cfg):
+            return RedirectResponse(
+                url="/login?error=This+Zoho+account+is+not+authorized+as+an+administrator",
+                status_code=303,
+            )
+
+        admin_doc = db.upsert_oauth_admin(email=email, display_name=display_name, provider="zoho")
+        resp = RedirectResponse(url=state_payload.get("next", "/"), status_code=303)
+        resp.delete_cookie(OAUTH_STATE_COOKIE_NAME)
+        _set_admin_session_cookie(resp, request, admin_doc, provider="zoho")
+        return resp
+
+    # --- Admin Account & Security ---
+    def _account_ctx(request: Request, admin: dict[str, Any], msg: str = "", error: str = "") -> dict[str, Any]:
+        ctx = base_ctx(request, "account")
+        admin_doc = db.get_admin_by_username(admin["u"]) or {}
+        ctx.update({
+            "msg": msg,
+            "error": error,
+            "admin_doc": admin_doc,
+            "has_local_password": bool(admin_doc.get("password_hash")),
+            "oauth_cfg": _get_oauth_config(),
+            "google_callback_url": str(request.url_for("auth_google_callback")),
+            "zoho_callback_url": str(request.url_for("auth_zoho_callback")),
+        })
+        return ctx
+
+    @app.get("/account", response_class=HTMLResponse)
+    def account_page(request: Request, msg: str = "", error: str = "") -> Any:
+        auth = require_admin_or_redirect(request)
+        if isinstance(auth, RedirectResponse):
+            return auth
+        return templates.TemplateResponse(request, "account.html", _account_ctx(request, auth, msg=msg, error=error))
+
+    @app.post("/account/password", response_class=HTMLResponse)
+    def account_update_password(
+        request: Request,
+        current_password: str = Form(""),
+        new_password: str = Form(...),
+        confirm_password: str = Form(...),
+    ) -> Any:
+        auth = require_admin_or_redirect(request)
+        if isinstance(auth, RedirectResponse):
+            return auth
+        admin_doc = db.get_admin_by_username(auth["u"])
+        if not admin_doc:
+            return RedirectResponse(url="/login", status_code=303)
+
+        existing_hash = admin_doc.get("password_hash", "")
+        if existing_hash and not verify_password(current_password, existing_hash):
+            return templates.TemplateResponse(
+                request,
+                "account.html",
+                _account_ctx(request, auth, error="Current password is incorrect."),
+                status_code=400,
+            )
+
+        if new_password != confirm_password:
+            return templates.TemplateResponse(
+                request,
+                "account.html",
+                _account_ctx(request, auth, error="New password and confirmation do not match."),
+                status_code=400,
+            )
+
+        policy_err = validate_password_strength(new_password)
+        if policy_err:
+            return templates.TemplateResponse(
+                request,
+                "account.html",
+                _account_ctx(request, auth, error=policy_err),
+                status_code=400,
+            )
+
+        if existing_hash and verify_password(new_password, existing_hash):
+            return templates.TemplateResponse(
+                request,
+                "account.html",
+                _account_ctx(request, auth, error="New password must differ from the current password."),
+                status_code=400,
+            )
+
+        new_hash = hash_password(new_password)
+        db.update_admin_password(auth["u"], new_hash)
+        updated_doc = db.get_admin_by_username(auth["u"]) or admin_doc
+        resp = RedirectResponse(url="/account?msg=password_updated", status_code=303)
+        _set_admin_session_cookie(resp, request, updated_doc, provider=auth.get("prov", "local"))
+        return resp
+
+    @app.post("/account/oauth")
+    def account_update_oauth(
+        request: Request,
+        display_name: str = Form(""),
+        admin_email: str = Form(""),
+        oauth_allowed_emails: str = Form(""),
+        google_enabled: str = Form(""),
+        google_client_id: str = Form(""),
+        google_client_secret: str = Form(""),
+        zoho_enabled: str = Form(""),
+        zoho_accounts_domain: str = Form("https://accounts.zoho.in"),
+        zoho_client_id: str = Form(""),
+        zoho_client_secret: str = Form(""),
+    ) -> Any:
+        auth = require_admin_or_redirect(request)
+        if isinstance(auth, RedirectResponse):
+            return auth
+
+        db.update_admin_profile(auth["u"], display_name, admin_email)
+
+        updates: dict[str, Any] = {
+            "oauth_allowed_emails": oauth_allowed_emails.strip(),
+            "google_enabled": google_enabled.lower() in {"1", "true", "on", "yes"},
+            "google_client_id": google_client_id.strip(),
+            "zoho_enabled": zoho_enabled.lower() in {"1", "true", "on", "yes"},
+            "zoho_accounts_domain": zoho_accounts_domain.strip() or "https://accounts.zoho.in",
+            "zoho_client_id": zoho_client_id.strip(),
+        }
+        if google_client_secret.strip():
+            updates["google_client_secret_enc"] = encrypt_secret(
+                google_client_secret.strip(), cfg.secret_key
+            )
+        if zoho_client_secret.strip():
+            updates["zoho_client_secret_enc"] = encrypt_secret(
+                zoho_client_secret.strip(), cfg.secret_key
+            )
+        db.update_settings(updates)
+        return RedirectResponse(url="/account?msg=oauth_saved", status_code=303)
 
     # --- Dashboard ---
     @app.get("/", response_class=HTMLResponse)

@@ -36,6 +36,13 @@ class AppConfig:
     default_timezone: str
     default_ayanamsa: str
     default_solar_rule: str
+    cookie_secure: bool = False
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    zoho_client_id: str = ""
+    zoho_client_secret: str = ""
+    zoho_accounts_domain: str = "https://accounts.zoho.in"
+    oauth_allowed_emails: str = ""
 
 
 def get_config() -> AppConfig:
@@ -64,4 +71,11 @@ def get_config() -> AppConfig:
         default_timezone=os.getenv("TEMPLE_TIMEZONE", "Asia/Kolkata"),
         default_ayanamsa=os.getenv("TEMPLE_AYANAMSA", "lahiri"),
         default_solar_rule=os.getenv("TEMPLE_SOLAR_RULE", "sunset"),
+        cookie_secure=os.getenv("COOKIE_SECURE", "false").lower() in {"1", "true", "yes"},
+        google_client_id=os.getenv("GOOGLE_CLIENT_ID", ""),
+        google_client_secret=os.getenv("GOOGLE_CLIENT_SECRET", ""),
+        zoho_client_id=os.getenv("ZOHO_CLIENT_ID", ""),
+        zoho_client_secret=os.getenv("ZOHO_CLIENT_SECRET", ""),
+        zoho_accounts_domain=os.getenv("ZOHO_ACCOUNTS_DOMAIN", "https://accounts.zoho.in"),
+        oauth_allowed_emails=os.getenv("OAUTH_ALLOWED_EMAILS", ""),
     )

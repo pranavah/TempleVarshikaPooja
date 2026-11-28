@@ -13,7 +13,7 @@ from bson import ObjectId
 from pymongo import ASCENDING, DESCENDING, MongoClient
 from pymongo.errors import PyMongoError
 
-from app.auth import hash_password
+from app.auth import encrypt_secret, hash_password
 from app.config import AppConfig
 
 
@@ -102,6 +102,7 @@ class DatabaseManager:
 
     def _ensure_indexes(self) -> None:
         self.db["admins"].create_index([("username", ASCENDING)], unique=True)
+        self.db["admins"].create_index([("email", ASCENDING)])
         self.db["devotees"].create_index([("name", ASCENDING)])
         self.db["devotees"].create_index([("created_at", DESCENDING)])
         self.db["devotees"].create_index([("active", ASCENDING), ("schedule.calendar_type", ASCENDING)])
@@ -122,7 +123,10 @@ class DatabaseManager:
                 "username": self.cfg.default_admin_username,
                 "password_hash": hash_password(self.cfg.default_admin_password),
                 "display_name": "Temple Administrator",
+                "email": self.cfg.default_temple_email.strip().lower(),
                 "role": "admin",
+                "token_version": 1,
+                "auth_provider": "local",
                 "created_at": datetime.now(timezone.utc),
             })
             seeded = True
@@ -146,6 +150,14 @@ class DatabaseManager:
                 "ayanamsa": self.cfg.default_ayanamsa,
                 "solar_rule": self.cfg.default_solar_rule,
                 "default_ui_lang": "en",
+                "google_enabled": bool(self.cfg.google_client_id and self.cfg.google_client_secret),
+                "google_client_id": self.cfg.google_client_id,
+                "google_client_secret_enc": encrypt_secret(self.cfg.google_client_secret, self.cfg.secret_key),
+                "zoho_enabled": bool(self.cfg.zoho_client_id and self.cfg.zoho_client_secret),
+                "zoho_client_id": self.cfg.zoho_client_id,
+                "zoho_client_secret_enc": encrypt_secret(self.cfg.zoho_client_secret, self.cfg.secret_key),
+                "zoho_accounts_domain": self.cfg.zoho_accounts_domain,
+                "oauth_allowed_emails": self.cfg.oauth_allowed_emails,
                 "updated_at": datetime.now(timezone.utc),
             })
             seeded = True
@@ -173,6 +185,73 @@ class DatabaseManager:
     # --- Admins ---
     def get_admin_by_username(self, username: str) -> dict[str, Any] | None:
         return self.db["admins"].find_one({"username": username})
+
+    def get_admin_by_email(self, email: str) -> dict[str, Any] | None:
+        norm = email.strip().lower()
+        if not norm:
+            return None
+        return self.db["admins"].find_one({"email": norm})
+
+    def update_admin_password(self, username: str, new_password_hash: str) -> int:
+        now = datetime.now(timezone.utc)
+        self.db["admins"].update_one(
+            {"username": username},
+            {
+                "$set": {"password_hash": new_password_hash, "password_updated_at": now},
+                "$inc": {"token_version": 1},
+            },
+        )
+        self.persist()
+        doc = self.get_admin_by_username(username)
+        return int(doc.get("token_version", 1)) if doc else 1
+
+    def update_admin_profile(self, username: str, display_name: str, email: str) -> None:
+        self.db["admins"].update_one(
+            {"username": username},
+            {
+                "$set": {
+                    "display_name": display_name.strip() or username,
+                    "email": email.strip().lower(),
+                    "updated_at": datetime.now(timezone.utc),
+                }
+            },
+        )
+        self.persist()
+
+    def upsert_oauth_admin(self, email: str, display_name: str, provider: str) -> dict[str, Any]:
+        norm_email = email.strip().lower()
+        existing = self.get_admin_by_email(norm_email) or self.get_admin_by_username(norm_email)
+        now = datetime.now(timezone.utc)
+        if existing:
+            self.db["admins"].update_one(
+                {"_id": existing["_id"]},
+                {
+                    "$set": {
+                        "email": norm_email,
+                        "display_name": display_name.strip() or existing.get("display_name", norm_email),
+                        "last_oauth_provider": provider,
+                        "last_login_at": now,
+                    }
+                },
+            )
+            self.persist()
+            return self.db["admins"].find_one({"_id": existing["_id"]}) or existing
+
+        doc = {
+            "username": norm_email,
+            "password_hash": "",
+            "display_name": display_name.strip() or norm_email,
+            "email": norm_email,
+            "role": "admin",
+            "token_version": 1,
+            "auth_provider": provider,
+            "last_oauth_provider": provider,
+            "created_at": now,
+            "last_login_at": now,
+        }
+        self.db["admins"].insert_one(doc)
+        self.persist()
+        return doc
 
     # --- Devotees ---
     def create_devotee(self, data: dict[str, Any]) -> str:
