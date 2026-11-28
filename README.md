@@ -38,7 +38,7 @@ A Python (FastAPI + Jinja2 + Swiss Ephemeris + MongoDB) web application for mana
    ```powershell
    .venv\Scripts\python.exe run.py
    ```
-4. Open `http://127.0.0.1:8000` in your browser.
+4. Open `http://127.0.0.1:8080` in your browser.
    - Default dev admin login (override via `.env`): `admin` / `temple123`.
 
 ## Running Tests
