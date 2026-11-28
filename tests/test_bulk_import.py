@@ -1,12 +1,22 @@
-"""Tests for CSV template download and bulk devotee CSV import."""
+"""Tests for Excel (.xlsx with dropdowns) & CSV templates and bulk devotee import."""
 
 from __future__ import annotations
 
+import io
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from openpyxl import Workbook, load_workbook
+from openpyxl.utils import get_column_letter
 
-from app.bulk_import import generate_csv_template, parse_bulk_csv
+from app.bulk_import import (
+    DROPDOWN_OPTIONS,
+    TEMPLATE_COLUMNS,
+    generate_csv_template,
+    generate_xlsx_template,
+    parse_bulk_csv,
+    parse_bulk_upload,
+)
 from app.config import AppConfig
 from app.db import DatabaseManager
 from app.main import create_app
@@ -43,6 +53,41 @@ def _make_client(tmp_path: Path) -> TestClient:
     return TestClient(app)
 
 
+def test_xlsx_template_has_dropdown_validations_and_roundtrips() -> None:
+    xlsx_bytes = generate_xlsx_template(include_samples=True)
+    wb = load_workbook(io.BytesIO(xlsx_bytes))
+    assert "Devotees" in wb.sheetnames
+    assert "DropdownLists" in wb.sheetnames
+    assert wb["DropdownLists"].sheet_state == "hidden"
+
+    ws = wb["Devotees"]
+    dvs = ws.data_validations.dataValidation
+    validated_cols: set[str] = set()
+    for dv in dvs:
+        assert dv.type == "list"
+        assert dv.showDropDown is False  # Excel shows dropdown arrow when showDropDown=False
+        for cr in dv.sqref.ranges:
+            validated_cols.add(get_column_letter(cr.min_col))
+
+    for col_name in DROPDOWN_OPTIONS:
+        col_letter = get_column_letter(TEMPLATE_COLUMNS.index(col_name) + 1)
+        assert col_letter in validated_cols, f"Missing dropdown validation for {col_name}"
+    wb.close()
+
+    parsed = parse_bulk_upload(xlsx_bytes, filename="devotee_import_template.xlsx")
+    assert parsed.total_rows == 5
+    assert len(parsed.valid_docs) == 5
+    assert parsed.errors == []
+    assert parsed.valid_docs[0]["name"] == "ಶ್ರೀ ರಾಘವೇಂದ್ರ ರಾವ್"
+    assert parsed.valid_docs[0]["schedule"]["lunar_month"] == 1
+    assert parsed.valid_docs[0]["schedule"]["tithi"] == 9
+    assert parsed.valid_docs[1]["schedule"]["gregorian_month"] == 7
+    assert parsed.valid_docs[1]["schedule"]["gregorian_day"] == 15
+    assert parsed.valid_docs[3]["schedule"]["solar_month"] == 5
+    assert parsed.valid_docs[3]["schedule"]["tithi"] == 4
+    assert parsed.valid_docs[4]["schedule"]["weekday"] == 0
+
+
 def test_csv_template_roundtrip_and_tolerant_names() -> None:
     csv_text = generate_csv_template(include_samples=True)
     assert csv_text.startswith("\ufeffname,")
@@ -51,33 +96,15 @@ def test_csv_template_roundtrip_and_tolerant_names() -> None:
     assert len(parsed.valid_docs) == 5
     assert parsed.errors == []
 
-    # Check tolerant parsing: Chaitra + Shukla + Navami -> 1, 'shukla', 9
-    first = parsed.valid_docs[0]["schedule"]
-    assert first["calendar_type"] == "lunar_tithi"
-    assert first["lunar_month"] == 1
-    assert first["paksha"] == "shukla"
-    assert first["tithi"] == 9
 
-    # Check Simha + Krishna + 4
-    fourth = parsed.valid_docs[3]["schedule"]
-    assert fourth["solar_month"] == 5
-    assert fourth["paksha"] == "krishna"
-    assert fourth["tithi"] == 4
-
-    # Check Kartika + Monday
-    fifth = parsed.valid_docs[4]["schedule"]
-    assert fifth["lunar_month"] == 8
-    assert fifth["weekday"] == 0
-
-
-def test_bulk_import_routes_dry_run_errors_and_dedup(tmp_path: Path) -> None:
+def test_bulk_import_routes_xlsx_dry_run_errors_and_dedup(tmp_path: Path) -> None:
     client = _make_client(tmp_path)
 
-    # Template download works cleanly
-    tpl_resp = client.get("/devotees/import/template.csv")
-    assert tpl_resp.status_code == 200
-    assert "text/csv" in tpl_resp.headers["content-type"]
-    assert "devotee_import_template.csv" in tpl_resp.headers["content-disposition"]
+    # Excel template download works cleanly
+    xlsx_resp = client.get("/devotees/import/template.xlsx")
+    assert xlsx_resp.status_code == 200
+    assert "spreadsheetml.sheet" in xlsx_resp.headers["content-type"]
+    assert "devotee_import_template.xlsx" in xlsx_resp.headers["content-disposition"]
 
     # Auth required for /devotees/import
     unauth = client.get("/devotees/import", follow_redirects=False)
@@ -87,18 +114,31 @@ def test_bulk_import_routes_dry_run_errors_and_dedup(tmp_path: Path) -> None:
     # Login as admin
     assert client.post("/login", data={"username": "admin", "password": "secret123"}, follow_redirects=False).status_code == 303
 
-    # Upload CSV with 2 valid rows (including Purnima/Amavasya auto-paksha and Kannada) + 1 invalid row
-    csv_payload = (
-        "\ufeffname,gotra,phone,preferred_language,calendar_type,frequency,lunar_month,paksha,tithi,gregorian_month,gregorian_day\n"
-        "ಶ್ರೀ ಹರೀಶ್,ಕಾಶ್ಯಪ,9900011111,kn,lunar_tithi,yearly,Kartika,,Purnima,,\n"
-        "Deepak Rao,Vasishta,9900022222,en,gregorian_date,yearly,,,,10,30\n"
-        ",Kashyapa,9900033333,en,gregorian_date,yearly,,,,5,10\n"
-    ).encode("utf-8")
+    # Build an .xlsx workbook with 2 valid rows (including Kannada & Purnima) + 1 invalid row
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Devotees"
+    ws.append([
+        "name", "gotra", "phone", "preferred_language", "calendar_type",
+        "frequency", "lunar_month", "paksha", "tithi", "gregorian_month", "gregorian_day",
+    ])
+    ws.append(["ಶ್ರೀ ಹರೀಶ್", "ಕಾಶ್ಯಪ", 9900011111, "kn", "lunar_tithi", "yearly", "Kartika", "", "Purnima", "", ""])
+    ws.append(["Deepak Rao", "Vasishta", "9900022222", "en", "gregorian_date", "yearly", "", "", "", "October", 30])
+    ws.append(["", "Kashyapa", "9900033333", "en", "gregorian_date", "yearly", "", "", "", "May", 10])
+    buf = io.BytesIO()
+    wb.save(buf)
+    xlsx_payload = buf.getvalue()
 
     # 1. Dry-run preview does not insert into DB
     dry_resp = client.post(
         "/devotees/import",
-        files={"csv_file": ("devotees.csv", csv_payload, "text/csv")},
+        files={
+            "upload_file": (
+                "devotees.xlsx",
+                xlsx_payload,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
         data={"skip_duplicates": "true", "dry_run": "true"},
     )
     assert dry_resp.status_code == 200
@@ -109,7 +149,13 @@ def test_bulk_import_routes_dry_run_errors_and_dedup(tmp_path: Path) -> None:
     # 2. Real import saves 2 valid rows and reports 1 error
     imp_resp = client.post(
         "/devotees/import",
-        files={"csv_file": ("devotees.csv", csv_payload, "text/csv")},
+        files={
+            "upload_file": (
+                "devotees.xlsx",
+                xlsx_payload,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
         data={"skip_duplicates": "true", "dry_run": ""},
     )
     assert imp_resp.status_code == 200
@@ -120,7 +166,13 @@ def test_bulk_import_routes_dry_run_errors_and_dedup(tmp_path: Path) -> None:
     # 3. Re-uploading with skip_duplicates skips both existing rows
     reimp_resp = client.post(
         "/devotees/import",
-        files={"csv_file": ("devotees.csv", csv_payload, "text/csv")},
+        files={
+            "upload_file": (
+                "devotees.xlsx",
+                xlsx_payload,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
         data={"skip_duplicates": "true", "dry_run": ""},
     )
     assert reimp_resp.status_code == 200

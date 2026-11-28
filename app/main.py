@@ -56,7 +56,7 @@ from app.i18n import (
     label_weekday,
     t,
 )
-from app.bulk_import import devotee_dedup_key, generate_csv_template, parse_bulk_csv
+from app.bulk_import import devotee_dedup_key, generate_csv_template, generate_xlsx_template, parse_bulk_upload
 from app.models import build_devotee_doc_from_form
 from app.panchanga import (
     compute_month_days_cached,
@@ -689,7 +689,17 @@ def create_app(
         })
         return templates.TemplateResponse(request, "devotees.html", ctx)
 
-    # --- Bulk CSV Template & Import ---
+    # --- Bulk Excel (.xlsx) / CSV Template & Import ---
+    @app.get("/devotees/import/template.xlsx")
+    def devotee_xlsx_template(samples: bool = True) -> StreamingResponse:
+        xlsx_bytes = generate_xlsx_template(include_samples=samples)
+        filename = "devotee_import_template.xlsx" if samples else "devotee_import_headers.xlsx"
+        return StreamingResponse(
+            iter([xlsx_bytes]),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
     @app.get("/devotees/import/template.csv")
     def devotee_csv_template(samples: bool = True) -> StreamingResponse:
         csv_content = generate_csv_template(include_samples=samples)
@@ -718,7 +728,8 @@ def create_app(
     @app.post("/devotees/import", response_class=HTMLResponse)
     async def devotee_bulk_import_submit(
         request: Request,
-        csv_file: UploadFile = File(...),
+        upload_file: UploadFile | None = File(default=None),
+        csv_file: UploadFile | None = File(default=None),
         skip_duplicates: str = Form(""),
         dry_run: str = Form(""),
     ) -> Any:
@@ -726,9 +737,13 @@ def create_app(
         if isinstance(auth, RedirectResponse):
             return auth
 
+        target_file = upload_file or csv_file
+        if target_file is None:
+            raise HTTPException(status_code=400, detail="Please upload an .xlsx or .csv file.")
+
         skip_dups = skip_duplicates.lower() in {"1", "true", "on", "yes"}
         is_dry_run = dry_run.lower() in {"1", "true", "on", "yes"}
-        raw_bytes = await csv_file.read()
+        raw_bytes = await target_file.read()
 
         existing_keys = set()
         if skip_dups:
@@ -737,8 +752,9 @@ def create_app(
                 for d in db.list_devotees(sort_by_created=False)
             }
 
-        result = parse_bulk_csv(
+        result = parse_bulk_upload(
             raw_bytes,
+            filename=target_file.filename or "",
             existing_keys=existing_keys,
             skip_duplicates=skip_dups,
         )
