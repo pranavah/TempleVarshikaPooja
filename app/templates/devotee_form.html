@@ -140,10 +140,13 @@
       <div class="form-group" id="grp_month_scope">
         <label for="month_scope">{{ t('month_scope') }}</label>
         <select id="month_scope" name="month_scope">
-          <option value="all" {% if (sched.get('month_scope') or 'all') == 'all' %}selected{% endif %}>Every Month (All Year)</option>
-          <option value="lunar" {% if sched.get('month_scope') == 'lunar' %}selected{% endif %}>Specific Lunar Month (Amavasyanta)</option>
-          <option value="solar" {% if sched.get('month_scope') == 'solar' %}selected{% endif %}>Specific Solar Month (Sauramana)</option>
-          <option value="gregorian" {% if sched.get('month_scope') == 'gregorian' %}selected{% endif %}>Specific Gregorian Month</option>
+          {% set cur_ms = sched.get('month_scope') or 'all' %}
+          <option value="all" {% if cur_ms == 'all' %}selected{% endif %}>Every Month (All Year / Gregorian Monthly)</option>
+          <option value="every_lunar" {% if cur_ms == 'every_lunar' %}selected{% endif %}>Every Lunar Month (Amavasyanta Monthly)</option>
+          <option value="every_solar" {% if cur_ms == 'every_solar' %}selected{% endif %}>Every Solar Month (Sauramana Monthly)</option>
+          <option value="lunar" {% if cur_ms == 'lunar' %}selected{% endif %}>Specific Lunar Month (Amavasyanta)</option>
+          <option value="solar" {% if cur_ms == 'solar' %}selected{% endif %}>Specific Solar Month (Sauramana)</option>
+          <option value="gregorian" {% if cur_ms == 'gregorian' %}selected{% endif %}>Specific Gregorian Month</option>
         </select>
       </div>
 
@@ -180,6 +183,7 @@
       <div class="form-group" id="grp_gregorian_day">
         <label for="gregorian_day">{{ t('gregorian_day') }}</label>
         <input type="number" id="gregorian_day" name="gregorian_day" min="1" max="31" value="{{ sched.get('gregorian_day') or 1 }}" />
+        <span class="small-muted">Select Frequency = "Monthly" for Nth day of every month (e.g., 1st, 15th, 30th).</span>
       </div>
 
       <div class="form-group" id="grp_solar_tedi">
@@ -224,6 +228,20 @@
           {% for wd in weekdays %}
             <option value="{{ wd.value }}" {% if cur_wd == wd.value %}selected{% endif %}>{{ wd.label }}</option>
           {% endfor %}
+        </select>
+      </div>
+
+      <div class="form-group" id="grp_weekday_occurrence">
+        <label for="weekday_occurrence">{{ t('weekday_occurrence') }}</label>
+        <select id="weekday_occurrence" name="weekday_occurrence">
+          {% set cur_wo = '' if sched.get('weekday_occurrence') is none else (sched.get('weekday_occurrence') | string) %}
+          <option value="" {% if cur_wo == '' %}selected{% endif %}>Every Week (All occurrences)</option>
+          <option value="1" {% if cur_wo == '1' %}selected{% endif %}>1st (First)</option>
+          <option value="2" {% if cur_wo == '2' %}selected{% endif %}>2nd (Second)</option>
+          <option value="3" {% if cur_wo == '3' %}selected{% endif %}>3rd (Third)</option>
+          <option value="4" {% if cur_wo == '4' %}selected{% endif %}>4th (Fourth)</option>
+          <option value="5" {% if cur_wo == '5' %}selected{% endif %}>5th (Fifth)</option>
+          <option value="-1" {% if cur_wo == '-1' %}selected{% endif %}>Last</option>
         </select>
       </div>
 

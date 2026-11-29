@@ -256,3 +256,32 @@ def test_full_devotee_crud_multilingual_and_report_override(tmp_path: Path) -> N
     rep_home = client.get("/reports?year=2026&month=11")
     assert "Car Street, Udupi 576101" in rep_home.text
     assert "+91 820 2520598" in rep_home.text
+
+    # Register Nth weekday of Shravana Maasa (2nd Saturday) via form & preview API
+    nth_resp = client.post(
+        "/devotees/new",
+        data={
+            "name": "Sri Shravana Devotee",
+            "preferred_language": "kn",
+            "pooja_category": "varshika",
+            "pooja_name": "Shravana Shanivara Pooja",
+            "active": "true",
+            "calendar_type": "weekly",
+            "month_scope": "lunar",
+            "lunar_month": "5",
+            "weekday": "5",
+            "weekday_occurrence": "2",
+        },
+        follow_redirects=False,
+    )
+    assert nth_resp.status_code == 303
+    nth_devs = db.list_devotees(search="Sri Shravana Devotee")
+    assert len(nth_devs) == 1
+    assert nth_devs[0]["schedule"]["weekday_occurrence"] == 2
+
+    prev_nth = client.get(
+        "/api/preview-rule?lang=en&year=2026&calendar_type=weekly&month_scope=lunar&lunar_month=5&weekday=5&weekday_occurrence=2"
+    )
+    assert prev_nth.status_code == 200
+    assert len(prev_nth.json()["occurrences"]) == 1
+    assert "2nd Saturday" in prev_nth.json()["rule_summary"]

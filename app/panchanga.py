@@ -621,8 +621,23 @@ def summarize_rule(rule: dict[str, Any], lang: str = "en") -> str:
 
     if cal == "weekly":
         wd = label_weekday(int(rule.get("weekday", 0)), lang)
+        wd_occ = rule.get("weekday_occurrence")
+        occ_labels = {1: "1st", 2: "2nd", 3: "3rd", 4: "4th", 5: "5th", -1: "Last"}
+        if wd_occ is not None and int(wd_occ) in occ_labels:
+            ord_str = occ_labels[int(wd_occ)]
+            if scope == "all":
+                return f"{ord_str} {wd} of Every Month"
+            if scope == "every_lunar":
+                return f"{ord_str} {wd} of Every Lunar Month"
+            if scope == "every_solar":
+                return f"{ord_str} {wd} of Every Solar Month"
+            return f"{ord_str} {wd} of {month_scope_label()}"
         if scope == "all":
             return f"Every {wd}"
+        if scope == "every_lunar":
+            return f"Every {wd} (All Lunar Months)"
+        if scope == "every_solar":
+            return f"Every {wd} (All Solar Months)"
         return f"Every {wd} in {month_scope_label()}"
 
     return f"{cal} ({freq})"
@@ -1408,6 +1423,131 @@ def get_upcoming_pradoshas(
     return items
 
 
+def _resolve_nth_weekday(
+    month_days: list[DayPanchanga],
+    year: int,
+    month: int,
+    rule: dict[str, Any],
+    loc: TempleLocation,
+    lang: str,
+) -> list[ComputedOccurrence]:
+    """Resolve Nth weekday (1st..5th or Last/-1) in Gregorian, Lunar, or Solar months."""
+    target_wd = int(rule.get("weekday", 0))
+    nth = int(rule["weekday_occurrence"])
+    scope = rule.get("month_scope", "all")
+
+    def _pick_nth(wd_days: list[DayPanchanga]) -> DayPanchanga | None:
+        if not wd_days:
+            return None
+        if nth == -1:
+            return wd_days[-1]
+        if 1 <= nth <= len(wd_days):
+            return wd_days[nth - 1]
+        return None
+
+    def _to_occ(idx_num: int, d: DayPanchanga, extra_doubt: str = "") -> ComputedOccurrence:
+        return ComputedOccurrence(
+            occurrence_key=str(idx_num),
+            date_str=d.gregorian_date.strftime("%Y-%m-%d"),
+            has_doubt=bool(extra_doubt),
+            doubt_reason=extra_doubt,
+            panchanga_details=format_day_panchanga(d, loc, lang),
+            rule_summary=summarize_rule(rule, lang),
+        )
+
+    if scope in ("all", "gregorian"):
+        wd_days = [d for d in month_days if d.weekday == target_wd]
+        chosen = _pick_nth(wd_days)
+        if not chosen:
+            return []
+        return [_to_occ(1, chosen)]
+
+    # For Lunar or Solar months, gather prev + current + next month so months starting in an adjacent
+    # Gregorian month are counted accurately from day 1 of that Lunar/Solar month!
+    prev_y, prev_m = (year - 1, 12) if month == 1 else (year, month - 1)
+    next_y, next_m = (year + 1, 1) if month == 12 else (year, month + 1)
+    _, prev_days = get_month_days(prev_y, prev_m, loc)
+    _, next_days = get_month_days(next_y, next_m, loc)
+
+    window_map: dict[date, DayPanchanga] = {}
+    for d in prev_days + month_days + next_days:
+        window_map[d.gregorian_date] = d
+    window_days = [window_map[k] for k in sorted(window_map)]
+
+    occurrences: list[ComputedOccurrence] = []
+    k = 1
+    seen_dates: set[date] = set()
+
+    if scope in ("lunar", "every_lunar"):
+        adhika_pref = rule.get("adhika_preference", "nija")
+        target_lm = int(rule.get("lunar_month", 1))
+        runs: list[list[DayPanchanga]] = []
+        for d in window_days:
+            if not runs:
+                runs.append([d])
+                continue
+            prev_d = runs[-1][-1]
+            same_run = (
+                d.lunar_month == prev_d.lunar_month
+                and d.is_adhika_month == prev_d.is_adhika_month
+                and (d.gregorian_date - prev_d.gregorian_date).days == 1
+            )
+            if same_run:
+                runs[-1].append(d)
+            else:
+                runs.append([d])
+
+        for run in runs:
+            lm = run[0].lunar_month
+            is_adh = run[0].is_adhika_month
+            if scope == "lunar" and lm != target_lm:
+                continue
+            if is_adh and adhika_pref == "nija":
+                continue
+            if not is_adh and adhika_pref == "adhika":
+                continue
+            chosen = _pick_nth([d for d in run if d.weekday == target_wd])
+            if chosen and chosen.gregorian_date.year == year and chosen.gregorian_date.month == month:
+                if chosen.gregorian_date not in seen_dates:
+                    seen_dates.add(chosen.gregorian_date)
+                    doubt = "Occurs during Adhika Maasa" if (is_adh and adhika_pref == "ask") else ""
+                    occurrences.append(_to_occ(k, chosen, extra_doubt=doubt))
+                    k += 1
+        return occurrences
+
+    if scope in ("solar", "every_solar"):
+        target_sm = int(rule.get("solar_month", 1))
+        runs = []
+        for d in window_days:
+            if not runs:
+                runs.append([d])
+                continue
+            prev_d = runs[-1][-1]
+            same_run = (
+                d.solar_month == prev_d.solar_month
+                and d.solar_tedi > prev_d.solar_tedi
+                and (d.gregorian_date - prev_d.gregorian_date).days == 1
+            )
+            if same_run:
+                runs[-1].append(d)
+            else:
+                runs.append([d])
+
+        for run in runs:
+            sm = run[0].solar_month
+            if scope == "solar" and sm != target_sm:
+                continue
+            chosen = _pick_nth([d for d in run if d.weekday == target_wd])
+            if chosen and chosen.gregorian_date.year == year and chosen.gregorian_date.month == month:
+                if chosen.gregorian_date not in seen_dates:
+                    seen_dates.add(chosen.gregorian_date)
+                    occurrences.append(_to_occ(k, chosen))
+                    k += 1
+        return occurrences
+
+    return []
+
+
 def resolve_rule_for_month(
     rule: dict[str, Any],
     year: int,
@@ -1476,8 +1616,10 @@ def resolve_rule_for_month(
             )
         ]
 
-    # 2. Weekly (optionally scoped to lunar/solar/gregorian month)
+    # 2. Weekly or Nth Weekday (optionally scoped to lunar/solar/gregorian month)
     if cal_type == "weekly":
+        if rule.get("weekday_occurrence") is not None:
+            return _resolve_nth_weekday(month_days, year, month, rule, loc, lang)
         target_wd = int(rule.get("weekday", 0))
         occurrences: list[ComputedOccurrence] = []
         k = 1

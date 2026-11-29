@@ -6,7 +6,7 @@ import calendar
 from datetime import date, datetime, timedelta
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 CalendarType = Literal[
     "gregorian_date",
@@ -27,7 +27,7 @@ CalendarType = Literal[
 class PoojaScheduleRule(BaseModel):
     calendar_type: CalendarType = "lunar_tithi"
     frequency: Literal["yearly", "monthly", "weekly", "fortnightly"] = "yearly"
-    month_scope: Literal["all", "lunar", "solar", "gregorian"] = "all"
+    month_scope: Literal["all", "lunar", "solar", "gregorian", "every_lunar", "every_solar"] = "all"
     lunar_month: int | None = Field(default=None, ge=1, le=12)
     solar_month: int | None = Field(default=None, ge=1, le=12)
     gregorian_month: int | None = Field(default=None, ge=1, le=12)
@@ -37,10 +37,18 @@ class PoojaScheduleRule(BaseModel):
     tithi: int | None = Field(default=None, ge=1, le=15)
     nakshatra: int | None = Field(default=None, ge=1, le=27)
     weekday: int | None = Field(default=None, ge=0, le=6)
+    weekday_occurrence: int | None = Field(default=None)
     adhika_preference: Literal["nija", "adhika", "both", "ask"] = "nija"
     pradosha_paksha: Literal["both", "shukla", "krishna"] = "both"
     pradosha_mode: Literal["recurring", "selected_dates"] = "recurring"
     selected_dates: list[str] = Field(default_factory=list)
+
+    @field_validator("weekday_occurrence")
+    @classmethod
+    def _validate_weekday_occurrence(cls, v: int | None) -> int | None:
+        if v is not None and v not in (-1, 1, 2, 3, 4, 5):
+            raise ValueError("weekday_occurrence must be 1..5 or -1 (Last)")
+        return v
 
 
 class DevoteePayload(BaseModel):
@@ -115,15 +123,19 @@ def build_devotee_doc_from_form(form: dict[str, Any]) -> dict[str, Any]:
     """Normalize submitted HTML form fields into a validated MongoDB document dict."""
     cal_type = str(form.get("calendar_type", "lunar_tithi"))
     freq = str(form.get("frequency", "yearly"))
+    month_scope = str(form.get("month_scope", "all"))
+    wd_occ = _opt_int(form.get("weekday_occurrence"))
 
     if cal_type == "weekly":
-        freq = "weekly"
+        if wd_occ is not None:
+            freq = "monthly" if month_scope in ("all", "every_lunar", "every_solar") else "yearly"
+        else:
+            freq = "weekly"
     elif cal_type == "pradosha_pooja":
         freq = "fortnightly"
     elif cal_type == "satyanarayana_purnima" and freq not in ("yearly", "monthly"):
         freq = "monthly"
 
-    month_scope = str(form.get("month_scope", "all"))
     if cal_type in ("lunar_tithi", "lunar_nakshatra"):
         month_scope = "all" if freq == "monthly" else "lunar"
     elif cal_type in ("solar_date", "solar_lunar_tithi", "solar_nakshatra"):
@@ -168,6 +180,7 @@ def build_devotee_doc_from_form(form: dict[str, Any]) -> dict[str, Any]:
         tithi=_opt_int(form.get("tithi")),
         nakshatra=_opt_int(form.get("nakshatra")),
         weekday=_opt_int(form.get("weekday")),
+        weekday_occurrence=wd_occ if cal_type == "weekly" else None,
         adhika_preference=str(form.get("adhika_preference", "nija")),  # type: ignore[arg-type]
         pradosha_paksha=str(form.get("pradosha_paksha") or "both"),  # type: ignore[arg-type]
         pradosha_mode=pradosha_mode,  # type: ignore[arg-type]

@@ -200,9 +200,9 @@ CALENDAR_TYPES = [
         "sa": "प्रदोष पूजा (शिव पञ्चायतन सन्निधिः — पाक्षिक सायङ्कालः)",
     }),
     ("weekly", {
-        "en": "Weekday (Every Week / Specific Month)",
-        "kn": "ವಾರದ ದಿನ (ಪ್ರತಿ ವಾರ / ನಿರ್ದಿಷ್ಟ ಮಾಸ)",
-        "sa": "वार (प्रति सप्ताह / विशिष्ट मास)",
+        "en": "Weekday / Nth Weekday (Every Week, Nth of Month, Lunar or Solar Month)",
+        "kn": "ವಾರದ ದಿನ / Nನೇ ವಾರ (ಪ್ರತಿ ವಾರ, ತಿಂಗಳು, ಚಾಂದ್ರ ಅಥವಾ ಸೌರ ಮಾಸ)",
+        "sa": "वासरः / N-तम वासरः (प्रति सप्ताहः, मासः, चान्द्रः, सौरः वा)",
     }),
 ]
 
@@ -245,6 +245,7 @@ UI_STRINGS = {
         "tithi": "Tithi",
         "nakshatra": "Nakshatra",
         "weekday": "Weekday",
+        "weekday_occurrence": "Weekday Occurrence (Every Week or 1st–5th / Last)",
         "adhika_preference": "If Adhika Maasa occurs",
         "save_entry": "Save Pooja Registration",
         "update_entry": "Update Registration",
@@ -301,6 +302,7 @@ UI_STRINGS = {
         "tithi": "ತಿಥಿ",
         "nakshatra": "ನಕ್ಷತ್ರ",
         "weekday": "ವಾರ",
+        "weekday_occurrence": "ವಾರದ ಪುನರಾವರ್ತನೆ (ಪ್ರತಿ ವಾರ ಅಥವಾ 1–5ನೇ / ಕೊನೆಯ)",
         "adhika_preference": "ಅಧಿಕ ಮಾಸ ಬಂದಾಗ",
         "save_entry": "ನೋಂದಣಿ ಉಳಿಸಿ",
         "update_entry": "ನೋಂದಣಿ ನವೀಕರಿಸಿ",
@@ -357,6 +359,7 @@ UI_STRINGS = {
         "tithi": "तिथिः",
         "nakshatra": "नक्षत्रम्",
         "weekday": "वासरः",
+        "weekday_occurrence": "वासर क्रमः (प्रति सप्ताहः वा 1–5 / अन्तिमः)",
         "adhika_preference": "अधिकमास नियमः",
         "save_entry": "पञ्जीकरणं रक्षतु",
         "update_entry": "अद्यतनं करोतु",

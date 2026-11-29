@@ -13,9 +13,16 @@
     var freq = freqEl.value;
 
     // Auto-adjust frequency for weekly / pradosha / satyanarayana
+    var wdOccEl = qs("weekday_occurrence");
+    var wdOcc = wdOccEl ? wdOccEl.value : "";
     if (cal === "weekly") {
-      freqEl.value = "weekly";
-      freq = "weekly";
+      if (wdOcc !== "") {
+        var sc = scopeEl.value;
+        freqEl.value = (sc === "all" || sc === "every_lunar" || sc === "every_solar") ? "monthly" : "yearly";
+      } else {
+        freqEl.value = "weekly";
+      }
+      freq = freqEl.value;
     } else if (cal === "pradosha_pooja") {
       freqEl.value = "fortnightly";
       freq = "fortnightly";
@@ -58,7 +65,8 @@
       cal === "lunar_tithi" ||
       cal === "lunar_nakshatra" ||
       cal === "sankashta_chaturthi" ||
-      cal === "satyanarayana_purnima";
+      cal === "satyanarayana_purnima" ||
+      (cal === "weekly" && (scope === "lunar" || scope === "every_lunar"));
 
     var isPradosha = cal === "pradosha_pooja";
     var pradoshaModeEl = qs("pradosha_mode");
@@ -73,6 +81,7 @@
     toggleGroup("grp_tithi", showPakshaTithi);
     toggleGroup("grp_nakshatra", showNakshatra);
     toggleGroup("grp_weekday", showWeekday);
+    toggleGroup("grp_weekday_occurrence", showWeekday);
     toggleGroup("grp_adhika_preference", showAdhika);
     toggleGroup("grp_pradosha_paksha", isPradosha);
     toggleGroup("grp_pradosha_mode", isPradosha);
@@ -209,6 +218,7 @@
       "tithi",
       "nakshatra",
       "weekday",
+      "weekday_occurrence",
       "adhika_preference",
       "pradosha_paksha",
       "pradosha_mode",
@@ -298,7 +308,7 @@
 
   document.addEventListener("DOMContentLoaded", function () {
     updateDevoteeRuleVisibility();
-    ["calendar_type", "frequency", "month_scope", "pradosha_mode"].forEach(function (id) {
+    ["calendar_type", "frequency", "month_scope", "pradosha_mode", "weekday_occurrence"].forEach(function (id) {
       var el = qs(id);
       if (el) el.addEventListener("change", updateDevoteeRuleVisibility);
     });

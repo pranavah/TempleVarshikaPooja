@@ -296,3 +296,146 @@ def test_sankashta_chaturthi_moonrise_rule() -> None:
     )
     assert len(res) == 1
     assert res[0].date_str == "2026-11-27"
+
+
+def test_nth_weekday_of_lunar_solar_and_every_month() -> None:
+    # 1st Saturday and 2nd Saturday of Shravana Maasa (lunar_month=5) in 2026
+    # Find all Saturdays of Shravana Maasa across Aug & Sep 2026 to verify exact 1st & 2nd order
+    all_shravana_sats = resolve_rule_for_month(
+        {
+            "calendar_type": "weekly",
+            "frequency": "weekly",
+            "month_scope": "lunar",
+            "lunar_month": 5,
+            "weekday": 5,
+        },
+        2026,
+        8,
+        LOC,
+    ) + resolve_rule_for_month(
+        {
+            "calendar_type": "weekly",
+            "frequency": "weekly",
+            "month_scope": "lunar",
+            "lunar_month": 5,
+            "weekday": 5,
+        },
+        2026,
+        9,
+        LOC,
+    )
+    assert len(all_shravana_sats) >= 4
+
+    sat_1 = resolve_rule_for_month(
+        {
+            "calendar_type": "weekly",
+            "frequency": "yearly",
+            "month_scope": "lunar",
+            "lunar_month": 5,
+            "weekday": 5,
+            "weekday_occurrence": 1,
+        },
+        2026,
+        8,
+        LOC,
+    ) + resolve_rule_for_month(
+        {
+            "calendar_type": "weekly",
+            "frequency": "yearly",
+            "month_scope": "lunar",
+            "lunar_month": 5,
+            "weekday": 5,
+            "weekday_occurrence": 1,
+        },
+        2026,
+        9,
+        LOC,
+    )
+    sat_2 = resolve_rule_for_month(
+        {
+            "calendar_type": "weekly",
+            "frequency": "yearly",
+            "month_scope": "lunar",
+            "lunar_month": 5,
+            "weekday": 5,
+            "weekday_occurrence": 2,
+        },
+        2026,
+        8,
+        LOC,
+    ) + resolve_rule_for_month(
+        {
+            "calendar_type": "weekly",
+            "frequency": "yearly",
+            "month_scope": "lunar",
+            "lunar_month": 5,
+            "weekday": 5,
+            "weekday_occurrence": 2,
+        },
+        2026,
+        9,
+        LOC,
+    )
+    assert [s.date_str for s in sat_1] == [all_shravana_sats[0].date_str]
+    assert [s.date_str for s in sat_2] == [all_shravana_sats[1].date_str]
+    assert "1st Saturday" in sat_1[0].rule_summary
+    assert "2nd Saturday" in sat_2[0].rule_summary
+
+    # 2nd Saturday of Simha Maasa (solar_month=5) in 2026
+    simha_sat_2 = resolve_rule_for_month(
+        {
+            "calendar_type": "weekly",
+            "frequency": "yearly",
+            "month_scope": "solar",
+            "solar_month": 5,
+            "weekday": 5,
+            "weekday_occurrence": 2,
+        },
+        2026,
+        8,
+        LOC,
+    ) + resolve_rule_for_month(
+        {
+            "calendar_type": "weekly",
+            "frequency": "yearly",
+            "month_scope": "solar",
+            "solar_month": 5,
+            "weekday": 5,
+            "weekday_occurrence": 2,
+        },
+        2026,
+        9,
+        LOC,
+    )
+    assert len(simha_sat_2) == 1
+    assert "2nd Saturday" in simha_sat_2[0].rule_summary
+
+    # 2nd Saturday of every Gregorian month (Nov 2026 -> 2026-11-14)
+    every_month_sat2 = resolve_rule_for_month(
+        {
+            "calendar_type": "weekly",
+            "frequency": "monthly",
+            "month_scope": "all",
+            "weekday": 5,
+            "weekday_occurrence": 2,
+        },
+        2026,
+        11,
+        LOC,
+    )
+    assert [s.date_str for s in every_month_sat2] == ["2026-11-14"]
+
+    # 1st Monday of every Lunar month (Nov 2026 -> Kartika started Nov 10 -> 2026-11-16)
+    every_lunar_mon1 = resolve_rule_for_month(
+        {
+            "calendar_type": "weekly",
+            "frequency": "monthly",
+            "month_scope": "every_lunar",
+            "weekday": 0,
+            "weekday_occurrence": 1,
+        },
+        2026,
+        11,
+        LOC,
+    )
+    assert [m.date_str for m in every_lunar_mon1] == ["2026-11-16"]

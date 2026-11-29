@@ -52,6 +52,7 @@ TEMPLATE_COLUMNS = [
     "tithi",
     "nakshatra",
     "weekday",
+    "weekday_occurrence",
     "adhika_preference",
     "pradosha_paksha",
     "selected_dates",
@@ -79,7 +80,7 @@ DROPDOWN_OPTIONS: dict[str, list[str]] = {
         "weekly",
     ],
     "frequency": ["yearly", "monthly", "weekly", "fortnightly"],
-    "month_scope": ["all", "lunar", "solar", "gregorian"],
+    "month_scope": ["all", "every_lunar", "every_solar", "lunar", "solar", "gregorian"],
     "lunar_month": [LUNAR_MONTHS[i]["en"] for i in range(1, 13)],
     "solar_month": [SOLAR_MONTHS[i]["en"] for i in range(1, 13)],
     "gregorian_month": [GREGORIAN_MONTHS[i]["en"] for i in range(1, 13)],
@@ -89,6 +90,7 @@ DROPDOWN_OPTIONS: dict[str, list[str]] = {
     "tithi": [TITHIS[i]["en"] for i in range(1, 15)] + ["Purnima", "Amavasya"],
     "nakshatra": [NAKSHATRAS[i]["en"] for i in range(1, 28)],
     "weekday": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+    "weekday_occurrence": ["1", "2", "3", "4", "5", "Last"],
     "adhika_preference": ["nija", "both", "adhika", "ask"],
     "pradosha_paksha": ["both", "shukla", "krishna"],
 }
@@ -224,6 +226,15 @@ _WEEKDAY_MAP.update({
     "sat": "5", "saturday": "5", "shanivara": "5",
     "sun": "6", "sunday": "6", "bhanuvara": "6", "ravivara": "6",
 })
+
+_WEEKDAY_OCC_MAP = {
+    "1": "1", "1st": "1", "first": "1",
+    "2": "2", "2nd": "2", "second": "2",
+    "3": "3", "3rd": "3", "third": "3",
+    "4": "4", "4th": "4", "fourth": "4",
+    "5": "5", "5th": "5", "fifth": "5",
+    "-1": "-1", "last": "-1",
+}
 
 _LANG_MAP = {
     "english": "en", "en": "en",
@@ -508,6 +519,7 @@ def _process_row_dicts(
                 "tithi": _normalize_mapped(raw_tithi, _TITHI_MAP, "tithi"),
                 "nakshatra": _normalize_mapped(norm_row.get("nakshatra", ""), _NAKSHATRA_MAP, "nakshatra"),
                 "weekday": _normalize_mapped(norm_row.get("weekday", ""), _WEEKDAY_MAP, "weekday"),
+                "weekday_occurrence": _normalize_mapped(norm_row.get("weekday_occurrence", ""), _WEEKDAY_OCC_MAP, "weekday_occurrence"),
                 "adhika_preference": (norm_row.get("adhika_preference") or "nija").lower(),
                 "pradosha_paksha": (norm_row.get("pradosha_paksha") or "both").lower(),
                 "selected_dates": norm_row.get("selected_dates", ""),
