@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 {% set sched = devotee.get('schedule', devotee) if devotee else {} %}
+{% set is_active = devotee.get('active', True) in (True, 'true', 'True', '1', 'on', 'yes') if devotee else True %}
 <div class="card">
   <div class="card-header">
     <h2>{% if is_edit %}Edit Devotee Registration{% else %}{{ t('nav_register') }}{% endif %}</h2>
@@ -57,7 +58,8 @@
         <select id="pooja_category" name="pooja_category">
           <option value="shashvata" {% if devotee.get('pooja_category', 'shashvata') == 'shashvata' %}selected{% endif %}>Shashvata Pooja (Permanent)</option>
           <option value="varshika" {% if devotee.get('pooja_category') == 'varshika' %}selected{% endif %}>Varshika Pooja (Annual)</option>
-          <option value="masika" {% if devotee.get('pooja_category') == 'masika' %}selected{% endif %}>Masika Pooja (Monthly)</option>
+          <option value="masika" {% if devotee.get('pooja_category') == 'masika' %}selected{% endif %}>Masika Pooja (Monthly — Satyanarayana / Sankashta)</option>
+          <option value="pradosha" {% if devotee.get('pooja_category') == 'pradosha' %}selected{% endif %}>Pradosha Pooja (Shiva Panchayatana Sannidhi)</option>
           <option value="saptahika" {% if devotee.get('pooja_category') == 'saptahika' %}selected{% endif %}>Saptahika Pooja (Weekly)</option>
         </select>
       </div>
@@ -68,8 +70,8 @@
       <div class="form-group">
         <label for="active">Status</label>
         <select id="active" name="active">
-          <option value="true" {% if devotee.get('active', True) %}selected{% endif %}>Active</option>
-          <option value="false" {% if not devotee.get('active', True) %}selected{% endif %}>Paused / Inactive</option>
+          <option value="true" {% if is_active %}selected{% endif %}>Active</option>
+          <option value="false" {% if not is_active %}selected{% endif %}>Paused / Inactive</option>
         </select>
       </div>
       <div class="form-group full">
@@ -84,13 +86,43 @@
 
     <hr style="border: none; border-top: 1px solid var(--border); margin: 22px 0;" />
 
+    <h3 style="color: var(--primary); margin-top: 0;">Advance Seva Booking &amp; Receipt Details (Optional — e.g. 3 to 24 Months)</h3>
+    <div class="form-grid">
+      <div class="form-group">
+        <label for="receipt_number">Receipt / Voucher Number</label>
+        <input type="text" id="receipt_number" name="receipt_number" value="{{ devotee.get('receipt_number', '') }}" placeholder="e.g., RCPT-2026-0142" />
+      </div>
+      <div class="form-group">
+        <label for="seva_start_date">Seva Start Date (yyyy-MM-dd)</label>
+        <input type="date" id="seva_start_date" name="seva_start_date" value="{{ devotee.get('seva_start_date', '') }}" />
+      </div>
+      <div class="form-group">
+        <label for="seva_duration_months">Advance Duration (Months, e.g. 3–24)</label>
+        <input type="number" id="seva_duration_months" name="seva_duration_months" min="1" max="120" list="duration_presets" value="{{ devotee.get('seva_duration_months') or '' }}" placeholder="3, 6, 12, 18, 24..." />
+        <datalist id="duration_presets">
+          <option value="3">3 Months</option>
+          <option value="6">6 Months</option>
+          <option value="12">12 Months</option>
+          <option value="18">18 Months</option>
+          <option value="24">24 Months</option>
+        </datalist>
+      </div>
+      <div class="form-group">
+        <label for="seva_end_date">Seva End Date (yyyy-MM-dd)</label>
+        <input type="date" id="seva_end_date" name="seva_end_date" value="{{ devotee.get('seva_end_date', '') }}" />
+        <span class="small-muted">Auto-calculated from Start Date + Months (or set manually). Leave blank for Shashvata / ongoing.</span>
+      </div>
+    </div>
+
+    <hr style="border: none; border-top: 1px solid var(--border); margin: 22px 0;" />
+
     <h3 style="color: var(--primary); margin-top: 0;">Pooja Date &amp; Panchanga Rule</h3>
     <div class="form-grid">
       <div class="form-group" style="grid-column: span 2;">
         <label for="calendar_type">{{ t('calendar_type') }}</label>
         <select id="calendar_type" name="calendar_type">
           {% for ct in calendar_types %}
-            <option value="{{ ct.value }}" {% if sched.get('calendar_type', 'lunar_tithi') == ct.value %}selected{% endif %}>{{ ct.label }}</option>
+            <option value="{{ ct.value }}" {% if (sched.get('calendar_type') or 'lunar_tithi') == ct.value %}selected{% endif %}>{{ ct.label }}</option>
           {% endfor %}
         </select>
       </div>
@@ -98,8 +130,9 @@
       <div class="form-group">
         <label for="frequency">{{ t('frequency') }}</label>
         <select id="frequency" name="frequency">
-          <option value="yearly" {% if sched.get('frequency', 'yearly') == 'yearly' %}selected{% endif %}>{{ t('freq_yearly') }}</option>
+          <option value="yearly" {% if (sched.get('frequency') or 'yearly') == 'yearly' %}selected{% endif %}>{{ t('freq_yearly') }}</option>
           <option value="monthly" {% if sched.get('frequency') == 'monthly' %}selected{% endif %}>{{ t('freq_monthly') }}</option>
+          <option value="fortnightly" {% if sched.get('frequency') == 'fortnightly' %}selected{% endif %}>Fortnightly (Every Paksha)</option>
           <option value="weekly" {% if sched.get('frequency') == 'weekly' %}selected{% endif %}>{{ t('freq_weekly') }}</option>
         </select>
       </div>
@@ -107,7 +140,7 @@
       <div class="form-group" id="grp_month_scope">
         <label for="month_scope">{{ t('month_scope') }}</label>
         <select id="month_scope" name="month_scope">
-          <option value="all" {% if sched.get('month_scope', 'all') == 'all' %}selected{% endif %}>Every Month (All Year)</option>
+          <option value="all" {% if (sched.get('month_scope') or 'all') == 'all' %}selected{% endif %}>Every Month (All Year)</option>
           <option value="lunar" {% if sched.get('month_scope') == 'lunar' %}selected{% endif %}>Specific Lunar Month (Amavasyanta)</option>
           <option value="solar" {% if sched.get('month_scope') == 'solar' %}selected{% endif %}>Specific Solar Month (Sauramana)</option>
           <option value="gregorian" {% if sched.get('month_scope') == 'gregorian' %}selected{% endif %}>Specific Gregorian Month</option>
@@ -117,8 +150,9 @@
       <div class="form-group" id="grp_lunar_month">
         <label for="lunar_month">{{ t('lunar_month') }}</label>
         <select id="lunar_month" name="lunar_month">
+          {% set cur_lm = (sched.get('lunar_month') or 1) | int %}
           {% for m in lunar_months %}
-            <option value="{{ m.value }}" {% if (sched.get('lunar_month') | int) == m.value %}selected{% endif %}>{{ m.value }}. {{ m.label }}</option>
+            <option value="{{ m.value }}" {% if cur_lm == m.value %}selected{% endif %}>{{ m.value }}. {{ m.label }}</option>
           {% endfor %}
         </select>
       </div>
@@ -126,8 +160,9 @@
       <div class="form-group" id="grp_solar_month">
         <label for="solar_month">{{ t('solar_month') }}</label>
         <select id="solar_month" name="solar_month">
+          {% set cur_sm = (sched.get('solar_month') or 1) | int %}
           {% for m in solar_months %}
-            <option value="{{ m.value }}" {% if (sched.get('solar_month') | int) == m.value %}selected{% endif %}>{{ m.value }}. {{ m.label }}</option>
+            <option value="{{ m.value }}" {% if cur_sm == m.value %}selected{% endif %}>{{ m.value }}. {{ m.label }}</option>
           {% endfor %}
         </select>
       </div>
@@ -135,27 +170,29 @@
       <div class="form-group" id="grp_gregorian_month">
         <label for="gregorian_month">{{ t('gregorian_month') }}</label>
         <select id="gregorian_month" name="gregorian_month">
+          {% set cur_gm = (sched.get('gregorian_month') or 1) | int %}
           {% for m in gregorian_months %}
-            <option value="{{ m.value }}" {% if (sched.get('gregorian_month') | int) == m.value %}selected{% endif %}>{{ m.label }}</option>
+            <option value="{{ m.value }}" {% if cur_gm == m.value %}selected{% endif %}>{{ m.label }}</option>
           {% endfor %}
         </select>
       </div>
 
       <div class="form-group" id="grp_gregorian_day">
         <label for="gregorian_day">{{ t('gregorian_day') }}</label>
-        <input type="number" id="gregorian_day" name="gregorian_day" min="1" max="31" value="{{ sched.get('gregorian_day', 1) or 1 }}" />
+        <input type="number" id="gregorian_day" name="gregorian_day" min="1" max="31" value="{{ sched.get('gregorian_day') or 1 }}" />
       </div>
 
       <div class="form-group" id="grp_solar_tedi">
         <label for="solar_tedi">{{ t('solar_tedi') }}</label>
-        <input type="number" id="solar_tedi" name="solar_tedi" min="1" max="32" value="{{ sched.get('solar_tedi', 1) or 1 }}" />
+        <input type="number" id="solar_tedi" name="solar_tedi" min="1" max="32" value="{{ sched.get('solar_tedi') or 1 }}" />
       </div>
 
       <div class="form-group" id="grp_paksha">
         <label for="paksha">{{ t('paksha') }}</label>
         <select id="paksha" name="paksha">
+          {% set cur_pk = sched.get('paksha') or 'shukla' %}
           {% for p in pakshas %}
-            <option value="{{ p.value }}" {% if sched.get('paksha', 'shukla') == p.value %}selected{% endif %}>{{ p.label }}</option>
+            <option value="{{ p.value }}" {% if cur_pk == p.value %}selected{% endif %}>{{ p.label }}</option>
           {% endfor %}
         </select>
       </div>
@@ -163,8 +200,9 @@
       <div class="form-group" id="grp_tithi">
         <label for="tithi">{{ t('tithi') }}</label>
         <select id="tithi" name="tithi">
+          {% set cur_ti = (sched.get('tithi') or 1) | int %}
           {% for ti in tithis %}
-            <option value="{{ ti.value }}" {% if (sched.get('tithi') | int) == ti.value %}selected{% endif %}>{{ ti.value }}. {{ ti.label }}</option>
+            <option value="{{ ti.value }}" {% if cur_ti == ti.value %}selected{% endif %}>{{ ti.value }}. {{ ti.label }}</option>
           {% endfor %}
         </select>
       </div>
@@ -172,8 +210,9 @@
       <div class="form-group" id="grp_nakshatra">
         <label for="nakshatra">{{ t('nakshatra') }}</label>
         <select id="nakshatra" name="nakshatra">
+          {% set cur_nk = (sched.get('nakshatra') or 1) | int %}
           {% for nk in nakshatras %}
-            <option value="{{ nk.value }}" {% if (sched.get('nakshatra') | int) == nk.value %}selected{% endif %}>{{ nk.value }}. {{ nk.label }}</option>
+            <option value="{{ nk.value }}" {% if cur_nk == nk.value %}selected{% endif %}>{{ nk.value }}. {{ nk.label }}</option>
           {% endfor %}
         </select>
       </div>
@@ -181,8 +220,9 @@
       <div class="form-group" id="grp_weekday">
         <label for="weekday">{{ t('weekday') }}</label>
         <select id="weekday" name="weekday">
+          {% set cur_wd = 0 if sched.get('weekday') is none else (sched.get('weekday') | int) %}
           {% for wd in weekdays %}
-            <option value="{{ wd.value }}" {% if (sched.get('weekday') | int) == wd.value %}selected{% endif %}>{{ wd.label }}</option>
+            <option value="{{ wd.value }}" {% if cur_wd == wd.value %}selected{% endif %}>{{ wd.label }}</option>
           {% endfor %}
         </select>
       </div>
@@ -190,11 +230,46 @@
       <div class="form-group" id="grp_adhika_preference">
         <label for="adhika_preference">{{ t('adhika_preference') }}</label>
         <select id="adhika_preference" name="adhika_preference">
-          <option value="nija" {% if sched.get('adhika_preference', 'nija') == 'nija' %}selected{% endif %}>Perform in Nija Maasa only (Standard)</option>
-          <option value="both" {% if sched.get('adhika_preference') == 'both' %}selected{% endif %}>Perform in Both Adhika &amp; Nija</option>
-          <option value="adhika" {% if sched.get('adhika_preference') == 'adhika' %}selected{% endif %}>Perform in Adhika Maasa only</option>
-          <option value="ask" {% if sched.get('adhika_preference') == 'ask' %}selected{% endif %}>Flag Adhika Maasa for Admin Decision</option>
+          {% set cur_ad = sched.get('adhika_preference') or 'nija' %}
+          <option value="nija" {% if cur_ad == 'nija' %}selected{% endif %}>Perform in Nija Maasa only (Standard)</option>
+          <option value="both" {% if cur_ad == 'both' %}selected{% endif %}>Perform in Both Adhika &amp; Nija</option>
+          <option value="adhika" {% if cur_ad == 'adhika' %}selected{% endif %}>Perform in Adhika Maasa only</option>
+          <option value="ask" {% if cur_ad == 'ask' %}selected{% endif %}>Flag Adhika Maasa for Admin Decision</option>
         </select>
+      </div>
+
+      <div class="form-group" id="grp_pradosha_paksha">
+        <label for="pradosha_paksha">Pradosha Paksha (Shiva Panchayatana Sannidhi)</label>
+        <select id="pradosha_paksha" name="pradosha_paksha">
+          {% set cur_pp = sched.get('pradosha_paksha') or 'both' %}
+          <option value="both" {% if cur_pp == 'both' %}selected{% endif %}>Both Shukla &amp; Krishna Pradosha (Fortnightly)</option>
+          <option value="shukla" {% if cur_pp == 'shukla' %}selected{% endif %}>Shukla Paksha Pradosha only</option>
+          <option value="krishna" {% if cur_pp == 'krishna' %}selected{% endif %}>Krishna Paksha Pradosha only</option>
+        </select>
+      </div>
+
+      <div class="form-group" id="grp_pradosha_mode">
+        <label for="pradosha_mode">Pradosha Booking Mode</label>
+        <select id="pradosha_mode" name="pradosha_mode">
+          {% set cur_pm = sched.get('pradosha_mode') or 'recurring' %}
+          <option value="recurring" {% if cur_pm == 'recurring' %}selected{% endif %}>Every Fortnight (or Start–End Date Range)</option>
+          <option value="selected_dates" {% if cur_pm == 'selected_dates' %}selected{% endif %}>Pick Multiple Specific Pradosha Dates</option>
+        </select>
+      </div>
+
+      <div class="form-group full" id="grp_pradosha_dates">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
+          <label style="margin:0;">Select Pradosha Dates (Shiva Panchayatana Sannidhi)</label>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-secondary" onclick="loadUpcomingPradoshas()">Refresh Dates</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="selectPradoshaCount(6)">Select Next 6</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="selectPradoshaCount(12)">Select Next 12</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="selectPradoshaCount(0)">Clear</button>
+          </div>
+        </div>
+        <div id="pradosha_dates_list" data-selected='{{ (sched.get("selected_dates") or []) | tojson }}' style="padding:10px; background:var(--surface-alt); border:1px solid var(--border); border-radius:8px;">
+          <span class="small-muted">Upcoming Pradosha dates will appear here...</span>
+        </div>
       </div>
     </div>
 
@@ -210,10 +285,20 @@
       </div>
     </div>
 
-    <div style="margin-top: 20px; display: flex; gap: 12px;">
+    <div style="margin-top: 20px; display: flex; gap: 12px; flex-wrap: wrap; align-items: center;">
       <button type="submit" class="btn btn-primary">{% if is_edit %}{{ t('update_entry') }}{% else %}{{ t('save_entry') }}{% endif %}</button>
       <a href="/devotees" class="btn btn-secondary">Cancel</a>
     </div>
   </form>
+
+  {% if is_edit and devotee.id %}
+    <hr style="border: none; border-top: 1px solid var(--border); margin: 22px 0;" />
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+      <span class="small-muted">Record ID: <code>{{ devotee.id }}</code></span>
+      <form method="post" action="/devotees/{{ devotee.id }}/delete" onsubmit="return confirm('Delete this devotee registration permanently?');">
+        <button type="submit" class="btn btn-sm btn-danger">Delete Registration</button>
+      </form>
+    </div>
+  {% endif %}
 </div>
 {% endblock %}

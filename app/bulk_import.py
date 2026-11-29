@@ -35,6 +35,10 @@ TEMPLATE_COLUMNS = [
     "pooja_category",
     "pooja_name",
     "sankalpa_notes",
+    "receipt_number",
+    "seva_start_date",
+    "seva_duration_months",
+    "seva_end_date",
     "active",
     "calendar_type",
     "frequency",
@@ -49,6 +53,8 @@ TEMPLATE_COLUMNS = [
     "nakshatra",
     "weekday",
     "adhika_preference",
+    "pradosha_paksha",
+    "selected_dates",
 ]
 
 # Backward-compatible alias
@@ -56,7 +62,7 @@ CSV_TEMPLATE_COLUMNS = TEMPLATE_COLUMNS
 
 DROPDOWN_OPTIONS: dict[str, list[str]] = {
     "preferred_language": ["en", "kn", "sa", "hi", "te", "ta", "ml", "mr", "gu", "bn", "or", "other"],
-    "pooja_category": ["shashvata", "varshika", "masika", "saptahika"],
+    "pooja_category": ["shashvata", "varshika", "masika", "saptahika", "pradosha"],
     "active": ["true", "false"],
     "calendar_type": [
         "gregorian_date",
@@ -68,9 +74,11 @@ DROPDOWN_OPTIONS: dict[str, list[str]] = {
         "gregorian_lunar_tithi",
         "gregorian_nakshatra",
         "sankashta_chaturthi",
+        "satyanarayana_purnima",
+        "pradosha_pooja",
         "weekly",
     ],
-    "frequency": ["yearly", "monthly", "weekly"],
+    "frequency": ["yearly", "monthly", "weekly", "fortnightly"],
     "month_scope": ["all", "lunar", "solar", "gregorian"],
     "lunar_month": [LUNAR_MONTHS[i]["en"] for i in range(1, 13)],
     "solar_month": [SOLAR_MONTHS[i]["en"] for i in range(1, 13)],
@@ -82,6 +90,7 @@ DROPDOWN_OPTIONS: dict[str, list[str]] = {
     "nakshatra": [NAKSHATRAS[i]["en"] for i in range(1, 28)],
     "weekday": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
     "adhika_preference": ["nija", "both", "adhika", "ask"],
+    "pradosha_paksha": ["both", "shukla", "krishna"],
 }
 
 SAMPLE_ROWS = [
@@ -358,6 +367,8 @@ def _decode_csv_bytes(raw_bytes: bytes) -> str:
 def _cell_to_str(val: Any) -> str:
     if val is None:
         return ""
+    if hasattr(val, "strftime"):
+        return val.strftime("%Y-%m-%d")
     if isinstance(val, bool):
         return "true" if val else "false"
     if isinstance(val, float):
@@ -478,8 +489,12 @@ def _process_row_dicts(
                 "address": norm_row.get("address", ""),
                 "preferred_language": pref_lang,
                 "pooja_category": (norm_row.get("pooja_category") or "shashvata").lower(),
-                "pooja_name": norm_row.get("pooja_name") or "Shashvata Pooja",
+                "pooja_name": norm_row.get("pooja_name") or "",
                 "sankalpa_notes": norm_row.get("sankalpa_notes", ""),
+                "receipt_number": norm_row.get("receipt_number", ""),
+                "seva_start_date": norm_row.get("seva_start_date", ""),
+                "seva_duration_months": norm_row.get("seva_duration_months", ""),
+                "seva_end_date": norm_row.get("seva_end_date", ""),
                 "active": active_str,
                 "calendar_type": (norm_row.get("calendar_type") or "lunar_tithi").lower(),
                 "frequency": (norm_row.get("frequency") or "yearly").lower(),
@@ -494,6 +509,8 @@ def _process_row_dicts(
                 "nakshatra": _normalize_mapped(norm_row.get("nakshatra", ""), _NAKSHATRA_MAP, "nakshatra"),
                 "weekday": _normalize_mapped(norm_row.get("weekday", ""), _WEEKDAY_MAP, "weekday"),
                 "adhika_preference": (norm_row.get("adhika_preference") or "nija").lower(),
+                "pradosha_paksha": (norm_row.get("pradosha_paksha") or "both").lower(),
+                "selected_dates": norm_row.get("selected_dates", ""),
             }
 
             doc = build_devotee_doc_from_form(form_data)

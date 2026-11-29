@@ -1,0 +1,269 @@
+"""SMTP email integration and monthly report email builder."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import html
+import re
+import smtplib
+import ssl
+from email.message import EmailMessage
+from email.utils import formataddr
+from typing import Any
+
+from app.auth import decrypt_secret
+from app.config import AppConfig
+from app.i18n import label_gregorian_month
+from app.report import generate_report_csv
+
+_EMAIL_RE = re.compile(r"^[^@\s\r\n]+@[^@\s\r\n]+\.[^@\s\r\n]+$")
+
+
+@dataclass(frozen=True)
+class EmailSettings:
+    enabled: bool = False
+    host: str = ""
+    port: int = 587
+    security: str = "starttls"  # "starttls" | "ssl" | "none"
+    username: str = ""
+    password: str = ""
+    from_email: str = ""
+    from_name: str = ""
+    default_recipients: str = ""
+
+    @property
+    def is_ready(self) -> bool:
+        return bool(self.enabled and self.host and (self.from_email or self.username))
+
+
+def email_settings_from_app(
+    settings_doc: dict[str, Any], cfg: AppConfig, temple_display_name: str = ""
+) -> EmailSettings:
+    host = str(settings_doc.get("smtp_host", "") or cfg.smtp_host).strip()
+    port_raw = settings_doc.get("smtp_port") or cfg.smtp_port or 587
+    port = int(port_raw)
+    security = str(settings_doc.get("smtp_security", "") or cfg.smtp_security or "starttls").strip().lower()
+    if security not in {"starttls", "ssl", "none"}:
+        security = "starttls"
+
+    username = str(settings_doc.get("smtp_username", "") or cfg.smtp_username).strip()
+    enc_pw = str(settings_doc.get("smtp_password_enc", "")).strip()
+    password = decrypt_secret(enc_pw, cfg.secret_key) if enc_pw else cfg.smtp_password
+
+    from_email = str(
+        settings_doc.get("smtp_from_email", "")
+        or cfg.smtp_from_email
+        or username
+        or settings_doc.get("temple_email", "")
+    ).strip()
+    from_name = str(
+        settings_doc.get("smtp_from_name", "")
+        or cfg.smtp_from_name
+        or temple_display_name
+        or settings_doc.get("temple_name", "Sri Temple Trust")
+    ).strip()
+    default_recipients = str(
+        settings_doc.get("default_report_recipients", "") or cfg.default_report_recipients
+    ).strip()
+
+    enabled_val = settings_doc.get("smtp_enabled")
+    enabled = bool(enabled_val) if enabled_val is not None else bool(host and from_email)
+
+    return EmailSettings(
+        enabled=enabled,
+        host=host,
+        port=port,
+        security=security,
+        username=username,
+        password=password,
+        from_email=from_email,
+        from_name=from_name,
+        default_recipients=default_recipients,
+    )
+
+
+def parse_recipients(raw: str) -> list[str]:
+    """Parse and validate comma/semicolon-separated email addresses."""
+    recipients: list[str] = []
+    seen: set[str] = set()
+    for part in raw.replace(";", ",").split(","):
+        addr = part.strip()
+        if not addr:
+            continue
+        if not _EMAIL_RE.match(addr):
+            raise ValueError(f"Invalid email address: '{addr}'")
+        lower = addr.lower()
+        if lower not in seen:
+            seen.add(lower)
+            recipients.append(addr)
+    if not recipients:
+        raise ValueError("Please provide at least one valid recipient email address.")
+    return recipients
+
+
+def build_monthly_report_email(
+    report: dict[str, Any],
+    recipients: list[str],
+    email_cfg: EmailSettings,
+    temple_display_name: str,
+    temple_org_label: str = "",
+    settings_doc: dict[str, Any] | None = None,
+    lang: str = "en",
+    subject_override: str = "",
+    custom_note: str = "",
+    attach_csv: bool = True,
+) -> EmailMessage:
+    settings_doc = settings_doc or {}
+    year = int(report["year"])
+    month = int(report["month"])
+    month_label = label_gregorian_month(month, lang)
+    safe_subject = (subject_override.strip() or f"{temple_display_name} — {month_label} {year} Pooja Report ({year}-{month:02d})").replace("\r", " ").replace("\n", " ")
+
+    msg = EmailMessage()
+    msg["Subject"] = safe_subject
+    msg["From"] = formataddr((email_cfg.from_name or temple_display_name, email_cfg.from_email))
+    msg["To"] = ", ".join(recipients)
+
+    # Plain-text summary
+    text_lines = [
+        f"{temple_display_name}",
+        f"{temple_org_label}" if temple_org_label else "",
+        f"Monthly Pooja Report: {month_label} {year} ({year}-{month:02d})",
+        f"Location: {report['location'].city}",
+        f"Total Scheduled: {report['total_count']} | Needs Admin Decision: {report['needs_decision_count']} | Admin Confirmed: {report['resolved_count']}",
+        "",
+    ]
+    if custom_note.strip():
+        text_lines.extend([f"Note: {custom_note.strip()}", ""])
+
+    for r in report["rows"]:
+        status = "Admin Confirmed" if r["is_resolved"] else ("Needs Decision" if r["needs_decision"] else "Confirmed")
+        rcpt = f" | Receipt: {r['receipt_number']}" if r.get("receipt_number") else ""
+        text_lines.append(
+            f"- {r['final_date']} | {r['devotee_name']} | {r['pooja_name']}{rcpt} | {r['rule_summary']} [{status}]"
+        )
+    if not report["rows"]:
+        text_lines.append("No poojas scheduled for this month.")
+
+    msg.set_content("\n".join(line for line in text_lines if line is not None), charset="utf-8")
+
+    # HTML body
+    address = str(settings_doc.get("temple_address", "")).strip()
+    phone = str(settings_doc.get("temple_phone", "")).strip()
+    t_email = str(settings_doc.get("temple_email", "")).strip()
+    contact_bits = [b for b in (temple_org_label, address, f"Tel: {phone}" if phone else "", t_email) if b]
+
+    rows_html_parts: list[str] = []
+    for r in report["rows"]:
+        status = "Admin Confirmed" if r["is_resolved"] else ("Needs Decision" if r["needs_decision"] else "Confirmed")
+        bg = "#fff7ed" if r["needs_decision"] else "#ffffff"
+        receipt_html = (
+            f"<div style='font-size:12px;color:#6c5b4b;'>Receipt: {html.escape(str(r.get('receipt_number', '')))}"
+            + (f" (Ends {html.escape(str(r.get('seva_end_date', '')))})" if r.get("seva_end_date") else "")
+            + "</div>"
+            if r.get("receipt_number")
+            else ""
+        )
+        doubt_html = (
+            f"<div style='font-size:12px;color:#9a3412;'><strong>Note:</strong> {html.escape(str(r['doubt_reason']))}</div>"
+            if r.get("doubt_reason")
+            else ""
+        )
+        rows_html_parts.append(
+            f"<tr style='background:{bg};'>"
+            f"<td style='padding:8px;border:1px solid #e5d8c5;font-family:monospace;font-weight:bold;white-space:nowrap;'>{html.escape(str(r['final_date']))}</td>"
+            f"<td style='padding:8px;border:1px solid #e5d8c5;'><strong>{html.escape(str(r['devotee_name']))}</strong>"
+            + (f"<div style='font-size:12px;color:#6c5b4b;'>Gotra: {html.escape(str(r['gotra']))}</div>" if r.get("gotra") else "")
+            + (f"<div style='font-size:12px;color:#6c5b4b;'>{html.escape(str(r['phone']))}</div>" if r.get("phone") else "")
+            + "</td>"
+            f"<td style='padding:8px;border:1px solid #e5d8c5;'>{html.escape(str(r['pooja_name']))}{receipt_html}</td>"
+            f"<td style='padding:8px;border:1px solid #e5d8c5;'><strong>{html.escape(str(r['rule_summary']))}</strong>"
+            f"<div style='font-size:12px;color:#6c5b4b;'>{html.escape(str(r['panchanga_details']))}</div></td>"
+            f"<td style='padding:8px;border:1px solid #e5d8c5;'>{html.escape(status)}{doubt_html}</td>"
+            "</tr>"
+        )
+
+    note_block = (
+        f"<p style='padding:10px;background:#fef3c7;border-left:4px solid #d97706;'><strong>Admin Note:</strong> {html.escape(custom_note.strip())}</p>"
+        if custom_note.strip()
+        else ""
+    )
+    table_html = (
+        "<table style='width:100%;border-collapse:collapse;font-size:14px;'>"
+        "<thead><tr style='background:#f5efe6;color:#8b261d;text-align:left;'>"
+        "<th style='padding:8px;border:1px solid #e5d8c5;'>Date (yyyy-MM-dd)</th>"
+        "<th style='padding:8px;border:1px solid #e5d8c5;'>Devotee</th>"
+        "<th style='padding:8px;border:1px solid #e5d8c5;'>Pooja / Seva</th>"
+        "<th style='padding:8px;border:1px solid #e5d8c5;'>Rule &amp; Panchanga</th>"
+        "<th style='padding:8px;border:1px solid #e5d8c5;'>Status</th>"
+        "</tr></thead>"
+        f"<tbody>{''.join(rows_html_parts)}</tbody></table>"
+        if rows_html_parts
+        else "<p>No poojas scheduled for this month.</p>"
+    )
+
+    html_body = (
+        "<!DOCTYPE html><html><body style='font-family:Segoe UI,Arial,sans-serif;color:#2a1f16;'>"
+        "<div style='background:#8b261d;color:#fff8ed;padding:14px 18px;border-bottom:3px solid #d97706;'>"
+        f"<h2 style='margin:0;'>{html.escape(temple_display_name)}</h2>"
+        + (f"<div style='font-size:13px;color:#fde6c4;'>{html.escape(' | '.join(contact_bits))}</div>" if contact_bits else "")
+        + "</div>"
+        "<div style='padding:16px;'>"
+        f"<h3 style='color:#8b261d;margin-top:0;'>{html.escape(month_label)} {year} — Monthly Pooja Report</h3>"
+        f"<p style='font-size:13px;color:#6c5b4b;'>Location: {html.escape(report['location'].city)} | "
+        f"Total Scheduled: <strong>{report['total_count']}</strong> | "
+        f"Needs Decision: <strong>{report['needs_decision_count']}</strong> | "
+        f"Admin Confirmed: <strong>{report['resolved_count']}</strong></p>"
+        f"{note_block}{table_html}"
+        "</div></body></html>"
+    )
+    msg.add_alternative(html_body, subtype="html", charset="utf-8")
+
+    if attach_csv:
+        csv_text = generate_report_csv(report)
+        filename = f"varshika_pooja_report_{year}_{month:02d}.csv"
+        msg.add_attachment(
+            csv_text.encode("utf-8"),
+            maintype="text",
+            subtype="csv",
+            filename=filename,
+        )
+
+    return msg
+
+
+def build_test_email(
+    recipient: str, email_cfg: EmailSettings, temple_display_name: str
+) -> EmailMessage:
+    msg = EmailMessage()
+    msg["Subject"] = f"{temple_display_name} — SMTP Email Integration Test"
+    msg["From"] = formataddr((email_cfg.from_name or temple_display_name, email_cfg.from_email))
+    msg["To"] = recipient
+    msg.set_content(
+        f"This is a test email from {temple_display_name} (Temple Varshika Pooja Management).\n"
+        f"SMTP Host: {email_cfg.host}:{email_cfg.port} ({email_cfg.security.upper()})\n"
+        "Your monthly report email integration is working.",
+        charset="utf-8",
+    )
+    return msg
+
+
+def send_email_message(msg: EmailMessage, email_cfg: EmailSettings) -> None:
+    if not email_cfg.is_ready:
+        raise ValueError("SMTP email integration is not enabled or missing Host / From Email.")
+
+    context = ssl.create_default_context()
+    if email_cfg.security == "ssl":
+        with smtplib.SMTP_SSL(email_cfg.host, email_cfg.port, timeout=20, context=context) as server:
+            if email_cfg.username and email_cfg.password:
+                server.login(email_cfg.username, email_cfg.password)
+            server.send_message(msg)
+    else:
+        with smtplib.SMTP(email_cfg.host, email_cfg.port, timeout=20) as server:
+            server.ehlo()
+            if email_cfg.security == "starttls":
+                server.starttls(context=context)
+                server.ehlo()
+            if email_cfg.username and email_cfg.password:
+                server.login(email_cfg.username, email_cfg.password)
+            server.send_message(msg)

@@ -77,6 +77,14 @@ class DayPanchanga:
     solar_month: int
     solar_tedi: int
     solar_boundary_note: str | None = None
+    # At sunset (for Pradosha & Evening Satyanarayana Purnima):
+    sunset_tithi_30: int = 1
+    sunset_paksha: str = "shukla"
+    sunset_tithi_15: int = 1
+    sunset_tithi_start_jd: float = 0.0
+    sunset_tithi_end_jd: float = 0.0
+    sunset_lunar_month: int = 1
+    sunset_is_adhika: bool = False
     # Before moonrise (for Sankashta Hara Chaturthi):
     moonrise_tithi_30: int | None = None
     moonrise_paksha: str | None = None
@@ -418,6 +426,18 @@ def compute_month_days_cached(
             solar_tedi = (cur_date - active_sk["tedi_1_date"]).days + 1 if active_sk else 1
             solar_note = active_sk["boundary_note"] if active_sk and solar_tedi == 1 else None
 
+            # At Sunset (for Pradosha & Evening Purnima Satyanarayana Pooja)
+            if prev_t is not None and prev_t[0] <= ss_jd < prev_t[1]:
+                ss_t_start, ss_t_end, ss_tithi_30 = prev_t
+            else:
+                ss_ang = _tithi_angle(ss_jd)
+                ss_tithi_30 = min(30, int(ss_ang // 12.0) + 1)
+                known_ts = prev_t[1] if (prev_t is not None and _is_prev_tithi(prev_t[2], ss_tithi_30)) else None
+                ss_t_start, ss_t_end = _find_tithi_bounds(ss_jd, ss_tithi_30, known_start=known_ts)
+                prev_t = (ss_t_start, ss_t_end, ss_tithi_30)
+            ss_paksha, ss_tithi_15 = _decode_tithi(ss_tithi_30)
+            ss_lunar_month, ss_is_adhika = _lookup_lunar_cycle(ss_jd, cycle_starts, cycles)
+
             # Before Moonrise (1 minute before moonrise for Sankashta Hara Chaturthi)
             mr_tithi_30 = None
             mr_paksha = None
@@ -462,6 +482,13 @@ def compute_month_days_cached(
                     solar_month=solar_month,
                     solar_tedi=solar_tedi,
                     solar_boundary_note=solar_note,
+                    sunset_tithi_30=ss_tithi_30,
+                    sunset_paksha=ss_paksha,
+                    sunset_tithi_15=ss_tithi_15,
+                    sunset_tithi_start_jd=ss_t_start,
+                    sunset_tithi_end_jd=ss_t_end,
+                    sunset_lunar_month=ss_lunar_month,
+                    sunset_is_adhika=ss_is_adhika,
                     moonrise_tithi_30=mr_tithi_30,
                     moonrise_paksha=mr_paksha,
                     moonrise_tithi_15=mr_tithi_15,
@@ -578,6 +605,19 @@ def summarize_rule(rule: dict[str, Any], lang: str = "en") -> str:
 
     if cal == "sankashta_chaturthi":
         return f"Sankashta Hara Chaturthi ({month_scope_label()})"
+
+    if cal == "satyanarayana_purnima":
+        if freq == "yearly" and scope == "lunar":
+            return f"Satyanarayana Pooja — {label_lunar_month(int(rule.get('lunar_month', 1)), lang)} Purnima"
+        return "Satyanarayana Pooja (Monthly Purnima)"
+
+    if cal == "pradosha_pooja":
+        p_paksha = rule.get("pradosha_paksha", "both")
+        pk_text = "Shukla & Krishna" if p_paksha == "both" else label_paksha(p_paksha, lang)
+        if rule.get("pradosha_mode") == "selected_dates":
+            cnt = len(rule.get("selected_dates") or [])
+            return f"Pradosha Pooja — Shiva Panchayatana ({cnt} selected dates)"
+        return f"Pradosha Pooja — Shiva Panchayatana ({pk_text}, Fortnightly)"
 
     if cal == "weekly":
         wd = label_weekday(int(rule.get("weekday", 0)), lang)
@@ -987,6 +1027,387 @@ def _resolve_sankashta_chaturthi(
     return occurrences
 
 
+def _pradosha_special_tag(day: DayPanchanga) -> str:
+    if day.weekday == 5:
+        return "Shani Pradosha"
+    if day.weekday == 0:
+        return "Soma Pradosha"
+    if day.weekday == 1:
+        return "Bhauma Pradosha"
+    return "Pradosha"
+
+
+def _resolve_purnima_satyanarayana(
+    all_days: list[DayPanchanga],
+    target_year: int,
+    target_month: int,
+    rule: dict[str, Any],
+    loc: TempleLocation,
+    lang: str,
+) -> list[ComputedOccurrence]:
+    """Satyanarayana Pooja: Monthly Lunar Purnima (prefers evening/sunset Purnima, flags Sunrise vs Sunset split)."""
+    target_indices = [
+        i
+        for i, d in enumerate(all_days)
+        if d.gregorian_date.year == target_year and d.gregorian_date.month == target_month
+    ]
+    if not target_indices:
+        return []
+
+    scope = rule.get("month_scope", "all")
+    freq = rule.get("frequency", "monthly")
+    target_lm = rule.get("lunar_month")
+
+    def _matches_scope(d: DayPanchanga) -> bool:
+        if freq == "yearly" and scope == "lunar" and target_lm:
+            return d.lunar_month == int(target_lm) and not d.is_adhika_month
+        return True
+
+    # Find clusters of days touching Purnima (sunset_tithi_30 == 15 or sunrise tithi_30 == 15)
+    clusters: list[dict[str, Any]] = []
+    used: set[int] = set()
+    for idx in target_indices:
+        if idx in used:
+            continue
+        day = all_days[idx]
+        if not _matches_scope(day):
+            continue
+        touches_purnima = (day.sunset_tithi_30 == 15) or (day.tithi_30 == 15)
+        if touches_purnima:
+            group = [idx]
+            used.add(idx)
+            nxt = idx + 1
+            while nxt < len(all_days):
+                nd = all_days[nxt]
+                if (nd.sunset_tithi_30 == 15 or nd.tithi_30 == 15) and _matches_scope(nd):
+                    group.append(nxt)
+                    used.add(nxt)
+                    nxt += 1
+                else:
+                    break
+
+            # Prefer the day where Purnima prevails at Sunset (evening Satyanarayana Pooja)
+            sunset_matches = [gi for gi in group if all_days[gi].sunset_tithi_30 == 15]
+            primary_idx = sunset_matches[0] if sunset_matches else group[0]
+            reasons: list[str] = []
+            if len(group) > 1:
+                reasons.append("Purnima spans Evening (Sunset) on 1st day and Sunrise on 2nd day")
+            else:
+                p_d = all_days[primary_idx]
+                mins_after_ss_start = (p_d.sunset_jd - p_d.sunset_tithi_start_jd) * 1440.0
+                mins_before_ss_end = (p_d.sunset_tithi_end_jd - p_d.sunset_jd) * 1440.0
+                if p_d.sunset_tithi_30 == 15 and (0 <= mins_after_ss_start < BOUNDARY_MINUTES or 0 <= mins_before_ss_end < BOUNDARY_MINUTES):
+                    reasons.append("Purnima transitions near Sunset")
+            clusters.append({
+                "primary_idx": primary_idx,
+                "option_indices": group,
+                "reasons": reasons,
+            })
+        elif day.tithi_30 == 14 and idx + 1 < len(all_days) and all_days[idx + 1].tithi_30 == 16:
+            # Rare Kshaya Purnima
+            mid_jd = 0.5 * (day.sunrise_jd + all_days[idx + 1].sunrise_jd)
+            t_s, t_e = _find_tithi_bounds(mid_jd, 15)
+            clusters.append({
+                "primary_idx": idx,
+                "option_indices": [idx, idx + 1],
+                "reasons": [
+                    f"Kshaya Purnima ({_fmt_jd_time(t_s, loc.timezone)} to {_fmt_jd_time(t_e, loc.timezone)})"
+                ],
+            })
+
+    occurrences: list[ComputedOccurrence] = []
+    for k, c in enumerate(clusters, start=1):
+        p_day = all_days[c["primary_idx"]]
+        has_doubt = len(c["reasons"]) > 0 or len(c["option_indices"]) > 1
+        opts = (
+            [
+                _build_option(
+                    all_days[oi],
+                    loc,
+                    lang,
+                    extra=f"Sunset {all_days[oi].sunset_ist} ({label_tithi(all_days[oi].sunset_paksha, all_days[oi].sunset_tithi_15, lang)})",
+                )
+                for oi in c["option_indices"]
+            ]
+            if has_doubt
+            else []
+        )
+        p_end_str = _fmt_jd_time(p_day.sunset_tithi_end_jd if p_day.sunset_tithi_30 == 15 else p_day.tithi_end_jd, loc.timezone)
+        occurrences.append(
+            ComputedOccurrence(
+                occurrence_key=str(k),
+                date_str=p_day.gregorian_date.strftime("%Y-%m-%d"),
+                has_doubt=has_doubt,
+                doubt_reason="; ".join(c["reasons"]),
+                options=opts,
+                panchanga_details=(
+                    f"Sunset {p_day.sunset_ist} | Purnima ends {p_end_str} | "
+                    f"{format_day_panchanga(p_day, loc, lang)}"
+                ),
+                rule_summary=summarize_rule(rule, lang),
+            )
+        )
+    return occurrences
+
+
+def _resolve_pradosha_pooja(
+    all_days: list[DayPanchanga],
+    target_year: int,
+    target_month: int,
+    rule: dict[str, Any],
+    loc: TempleLocation,
+    lang: str,
+) -> list[ComputedOccurrence]:
+    """Pradosha Pooja: Fortnightly Evening Trayodashi (Sunset / Pradosha Kaala) for Shiva Panchayatana."""
+    mode = rule.get("pradosha_mode", "recurring")
+    selected_dates = set(rule.get("selected_dates") or [])
+    day_by_str = {
+        d.gregorian_date.strftime("%Y-%m-%d"): d
+        for d in all_days
+        if d.gregorian_date.year == target_year and d.gregorian_date.month == target_month
+    }
+
+    if mode == "selected_dates" and selected_dates:
+        occurrences: list[ComputedOccurrence] = []
+        matched_strs = sorted(ds for ds in selected_dates if ds in day_by_str)
+        for k, ds in enumerate(matched_strs, start=1):
+            d = day_by_str[ds]
+            tag = _pradosha_special_tag(d)
+            pk = label_paksha(d.sunset_paksha, lang)
+            t_end_str = _fmt_jd_time(d.sunset_tithi_end_jd, loc.timezone)
+            occurrences.append(
+                ComputedOccurrence(
+                    occurrence_key=str(k),
+                    date_str=ds,
+                    has_doubt=False,
+                    panchanga_details=f"{tag} ({pk}) | Sunset {d.sunset_ist} | Tithi ends {t_end_str} | {format_day_panchanga(d, loc, lang)}",
+                    rule_summary=summarize_rule(rule, lang),
+                )
+            )
+        return occurrences
+
+    p_paksha = rule.get("pradosha_paksha", "both")
+    if p_paksha == "shukla":
+        target_tithis = {13}
+    elif p_paksha == "krishna":
+        target_tithis = {28}
+    else:
+        target_tithis = {13, 28}
+
+    target_indices = [
+        i
+        for i, d in enumerate(all_days)
+        if d.gregorian_date.year == target_year and d.gregorian_date.month == target_month
+    ]
+    if not target_indices:
+        return []
+
+    pradosha_window_days = 72.0 / 1440.0
+    clusters: list[dict[str, Any]] = []
+    used: set[int] = set()
+
+    for idx in target_indices:
+        if idx in used:
+            continue
+        day = all_days[idx]
+        if not _day_matches_month_filter(day, "pradosha_pooja", rule):
+            continue
+
+        at_sunset = day.sunset_tithi_30 in target_tithis
+        enters_pradosha = (
+            (day.sunset_tithi_30 + 1) in target_tithis
+            and day.sunset_tithi_end_jd <= day.sunset_jd + pradosha_window_days
+        )
+
+        if at_sunset or enters_pradosha:
+            group = [idx]
+            used.add(idx)
+            nxt = idx + 1
+            while nxt < len(all_days):
+                nd = all_days[nxt]
+                if nd.sunset_tithi_30 == day.sunset_tithi_30 and nd.sunset_tithi_30 in target_tithis:
+                    group.append(nxt)
+                    used.add(nxt)
+                    nxt += 1
+                else:
+                    break
+
+            reasons: list[str] = []
+            opt_indices = list(group)
+            if len(group) > 1:
+                reasons.append("Trayodashi prevails at Sunset on two consecutive evenings")
+            elif enters_pradosha and idx + 1 < len(all_days):
+                mins_after = int(round((day.sunset_tithi_end_jd - day.sunset_jd) * 1440.0))
+                reasons.append(f"Trayodashi enters Pradosha Kaala {mins_after} min after Sunset")
+                if all_days[idx + 1].sunset_tithi_30 in target_tithis and (idx + 1) not in opt_indices:
+                    opt_indices.append(idx + 1)
+            elif at_sunset:
+                m_after = (day.sunset_jd - day.sunset_tithi_start_jd) * 1440.0
+                m_before = (day.sunset_tithi_end_jd - day.sunset_jd) * 1440.0
+                if 0 <= m_after < BOUNDARY_MINUTES and idx - 1 >= 0:
+                    reasons.append(f"Trayodashi started {int(round(m_after))} min before Sunset")
+                    if (idx - 1) not in opt_indices:
+                        opt_indices.insert(0, idx - 1)
+                if 0 <= m_before < BOUNDARY_MINUTES and idx + 1 < len(all_days):
+                    reasons.append(f"Trayodashi ends {int(round(m_before))} min after Sunset")
+                    if (idx + 1) not in opt_indices:
+                        opt_indices.append(idx + 1)
+
+            clusters.append({
+                "primary_idx": idx,
+                "option_indices": opt_indices,
+                "reasons": reasons,
+            })
+
+    occurrences = []
+    for k, c in enumerate(clusters, start=1):
+        p_day = all_days[c["primary_idx"]]
+        has_doubt = len(c["reasons"]) > 0 or len(c["option_indices"]) > 1
+        opts = (
+            [
+                _build_option(
+                    all_days[oi],
+                    loc,
+                    lang,
+                    extra=f"Sunset {all_days[oi].sunset_ist} ({label_paksha(all_days[oi].sunset_paksha, lang)} {label_tithi(all_days[oi].sunset_paksha, all_days[oi].sunset_tithi_15, lang)})",
+                )
+                for oi in c["option_indices"]
+            ]
+            if has_doubt
+            else []
+        )
+        tag = _pradosha_special_tag(p_day)
+        pk = label_paksha(p_day.sunset_paksha, lang)
+        t_end_str = _fmt_jd_time(p_day.sunset_tithi_end_jd, loc.timezone)
+        occurrences.append(
+            ComputedOccurrence(
+                occurrence_key=str(k),
+                date_str=p_day.gregorian_date.strftime("%Y-%m-%d"),
+                has_doubt=has_doubt,
+                doubt_reason="; ".join(c["reasons"]),
+                options=opts,
+                panchanga_details=f"{tag} ({pk}) | Sunset {p_day.sunset_ist} | Trayodashi ends {t_end_str} | {format_day_panchanga(p_day, loc, lang)}",
+                rule_summary=summarize_rule(rule, lang),
+            )
+        )
+    return occurrences
+
+
+def get_month_temple_festivals(
+    year: int, month: int, loc: TempleLocation, lang: str = "en"
+) -> dict[str, list[dict[str, Any]]]:
+    """Return Pradosha, Satyanarayana Purnima, and Sankashta Hara Chaturthi dates for (year, month)."""
+    all_days, _ = get_month_days(year, month, loc)
+    day_map = {d.gregorian_date.strftime("%Y-%m-%d"): d for d in all_days}
+
+    pradosha_occs = resolve_rule_for_month(
+        {"calendar_type": "pradosha_pooja", "frequency": "fortnightly", "pradosha_paksha": "both"},
+        year,
+        month,
+        loc,
+        lang=lang,
+    )
+    purnima_occs = resolve_rule_for_month(
+        {"calendar_type": "satyanarayana_purnima", "frequency": "monthly"},
+        year,
+        month,
+        loc,
+        lang=lang,
+    )
+    sankashta_occs = resolve_rule_for_month(
+        {"calendar_type": "sankashta_chaturthi", "frequency": "monthly", "month_scope": "all"},
+        year,
+        month,
+        loc,
+        lang=lang,
+    )
+
+    pradoshas = []
+    for occ in pradosha_occs:
+        d = day_map.get(occ.date_str or "")
+        pradoshas.append({
+            "date_str": occ.date_str,
+            "weekday": label_weekday(d.weekday, lang) if d else "",
+            "tag": _pradosha_special_tag(d) if d else "Pradosha",
+            "paksha": label_paksha(d.sunset_paksha, lang) if d else "",
+            "sunset_ist": d.sunset_ist if d else "",
+            "lunar_month": label_lunar_month(d.sunset_lunar_month, lang) if d else "",
+            "has_doubt": occ.has_doubt,
+            "doubt_reason": occ.doubt_reason,
+        })
+
+    purnimas = []
+    for occ in purnima_occs:
+        d = day_map.get(occ.date_str or "")
+        purnimas.append({
+            "date_str": occ.date_str,
+            "weekday": label_weekday(d.weekday, lang) if d else "",
+            "lunar_month": label_lunar_month(d.sunset_lunar_month if d and d.sunset_tithi_30 == 15 else (d.lunar_month if d else 1), lang),
+            "sunset_ist": d.sunset_ist if d else "",
+            "has_doubt": occ.has_doubt,
+            "doubt_reason": occ.doubt_reason,
+        })
+
+    sankashtas = []
+    for occ in sankashta_occs:
+        d = day_map.get(occ.date_str or "")
+        sankashtas.append({
+            "date_str": occ.date_str,
+            "weekday": label_weekday(d.weekday, lang) if d else "",
+            "lunar_month": label_lunar_month(d.moonrise_lunar_month or (d.lunar_month if d else 1), lang),
+            "moonrise_ist": d.moonrise_ist if d else "",
+            "has_doubt": occ.has_doubt,
+            "doubt_reason": occ.doubt_reason,
+        })
+
+    return {
+        "pradoshas": pradoshas,
+        "purnimas": purnimas,
+        "sankashtas": sankashtas,
+    }
+
+
+def get_upcoming_pradoshas(
+    start_date: date,
+    months_ahead: int,
+    paksha: str,
+    loc: TempleLocation,
+    lang: str = "en",
+) -> list[dict[str, Any]]:
+    """List upcoming Pradosha Pooja dates across months_ahead months from start_date."""
+    items: list[dict[str, Any]] = []
+    start_str = start_date.strftime("%Y-%m-%d")
+    y, m = start_date.year, start_date.month
+    for _ in range(months_ahead + 1):
+        all_days, _ = get_month_days(y, m, loc)
+        day_map = {d.gregorian_date.strftime("%Y-%m-%d"): d for d in all_days}
+        occs = resolve_rule_for_month(
+            {"calendar_type": "pradosha_pooja", "frequency": "fortnightly", "pradosha_paksha": paksha},
+            y,
+            m,
+            loc,
+            lang=lang,
+        )
+        for occ in occs:
+            if not occ.date_str or occ.date_str < start_str:
+                continue
+            d = day_map.get(occ.date_str)
+            items.append({
+                "date_str": occ.date_str,
+                "weekday": label_weekday(d.weekday, lang) if d else "",
+                "tag": _pradosha_special_tag(d) if d else "Pradosha",
+                "paksha": label_paksha(d.sunset_paksha, lang) if d else "",
+                "lunar_month": label_lunar_month(d.sunset_lunar_month, lang) if d else "",
+                "sunset_ist": d.sunset_ist if d else "",
+                "label": f"{occ.date_str} — {_pradosha_special_tag(d) if d else 'Pradosha'} ({label_lunar_month(d.sunset_lunar_month, lang) if d else ''} {label_paksha(d.sunset_paksha, lang) if d else ''}, Sunset {d.sunset_ist if d else ''})",
+            })
+        m += 1
+        if m > 12:
+            m = 1
+            y += 1
+    return items
+
+
 def resolve_rule_for_month(
     rule: dict[str, Any],
     year: int,
@@ -1109,6 +1530,14 @@ def resolve_rule_for_month(
     # 4. Sankashta Hara Chaturthi (Pre-Moonrise Krishna Chaturthi)
     if cal_type == "sankashta_chaturthi":
         return _resolve_sankashta_chaturthi(all_days, year, month, rule, loc, lang)
+
+    # 4b. Satyanarayana Pooja (Monthly Lunar Purnima)
+    if cal_type == "satyanarayana_purnima":
+        return _resolve_purnima_satyanarayana(all_days, year, month, rule, loc, lang)
+
+    # 4c. Pradosha Pooja (Evening Trayodashi for Shiva Panchayatana Sannidhi)
+    if cal_type == "pradosha_pooja":
+        return _resolve_pradosha_pooja(all_days, year, month, rule, loc, lang)
 
     # 5. Tithi-based Sunrise rules
     if cal_type in ("lunar_tithi", "solar_lunar_tithi", "gregorian_lunar_tithi"):

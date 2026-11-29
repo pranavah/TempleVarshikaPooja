@@ -158,6 +158,15 @@ class DatabaseManager:
                 "zoho_client_secret_enc": encrypt_secret(self.cfg.zoho_client_secret, self.cfg.secret_key),
                 "zoho_accounts_domain": self.cfg.zoho_accounts_domain,
                 "oauth_allowed_emails": self.cfg.oauth_allowed_emails,
+                "smtp_enabled": bool(self.cfg.smtp_host and (self.cfg.smtp_from_email or self.cfg.smtp_username)),
+                "smtp_host": self.cfg.smtp_host,
+                "smtp_port": self.cfg.smtp_port,
+                "smtp_security": self.cfg.smtp_security,
+                "smtp_username": self.cfg.smtp_username,
+                "smtp_password_enc": encrypt_secret(self.cfg.smtp_password, self.cfg.secret_key),
+                "smtp_from_email": self.cfg.smtp_from_email,
+                "smtp_from_name": self.cfg.smtp_from_name,
+                "default_report_recipients": self.cfg.default_report_recipients,
                 "updated_at": datetime.now(timezone.utc),
             })
             seeded = True

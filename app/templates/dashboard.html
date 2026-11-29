@@ -41,11 +41,50 @@
     <div>
       <div class="small-muted">{{ t('solar_month') }} / Sunrise / Moonrise</div>
       <strong>{{ label_solar_month(today_panchanga.solar_month) }} Tedi {{ today_panchanga.solar_tedi }}</strong>
-      <div class="small-muted">Sunrise {{ today_panchanga.sunrise_ist }} | Moonrise {{ today_panchanga.moonrise_ist or 'No rise' }}</div>
+      <div class="small-muted">Sunrise {{ today_panchanga.sunrise_ist }} | Sunset {{ today_panchanga.sunset_ist }} | Moonrise {{ today_panchanga.moonrise_ist or 'No rise' }}</div>
     </div>
   </div>
 </div>
 {% endif %}
+
+<div class="card">
+  <div class="card-header">
+    <h3>Key Temple Pooja Dates — {{ label_gregorian_month(today.month) }} {{ today.year }}</h3>
+    <a href="/panchanga?year={{ today.year }}&month={{ today.month }}" class="btn btn-sm btn-secondary">Full Month Panchanga</a>
+  </div>
+  <div class="grid grid-3">
+    <div>
+      <div class="small-muted"><strong>Pradosha Pooja (Shiva Panchayatana Sannidhi)</strong></div>
+      {% for p in festivals.pradoshas %}
+        <div style="margin-top: 4px;">
+          <span class="date-mono">{{ p.date_str }}</span> — {{ p.tag }} <span class="small-muted">({{ p.paksha }}, Sunset {{ p.sunset_ist }})</span>
+        </div>
+      {% else %}
+        <div class="small-muted">None this month</div>
+      {% endfor %}
+    </div>
+    <div>
+      <div class="small-muted"><strong>Satyanarayana Pooja (Lunar Purnima)</strong></div>
+      {% for pu in festivals.purnimas %}
+        <div style="margin-top: 4px;">
+          <span class="date-mono">{{ pu.date_str }}</span> — {{ pu.lunar_month }} Purnima <span class="small-muted">(Sunset {{ pu.sunset_ist }})</span>
+        </div>
+      {% else %}
+        <div class="small-muted">None this month</div>
+      {% endfor %}
+    </div>
+    <div>
+      <div class="small-muted"><strong>Sankashta Hara Chaturthi (Pre-Moonrise)</strong></div>
+      {% for s in festivals.sankashtas %}
+        <div style="margin-top: 4px;">
+          <span class="date-mono">{{ s.date_str }}</span> — {{ s.lunar_month }} <span class="small-muted">(Moonrise {{ s.moonrise_ist }})</span>
+        </div>
+      {% else %}
+        <div class="small-muted">None this month</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
 
 <div class="card">
   <div class="card-header">

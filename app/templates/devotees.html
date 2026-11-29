@@ -47,7 +47,7 @@
             <th>Pooja Schedule Rule</th>
             <th>Language</th>
             <th>Status</th>
-            {% if admin %}<th>Actions</th>{% endif %}
+            <th>Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -56,6 +56,8 @@
               <td>
                 <strong>{{ d.name }}</strong>
                 {% if d.phone %}<div class="small-muted">{{ d.phone }}</div>{% endif %}
+                {% if d.email %}<div class="small-muted">{{ d.email }}</div>{% endif %}
+                {% if d.address %}<div class="small-muted">{{ d.address }}</div>{% endif %}
                 {% if d.sankalpa_notes %}<div class="small-muted">{{ d.sankalpa_notes }}</div>{% endif %}
               </td>
               <td>
@@ -65,8 +67,17 @@
               <td>
                 {{ d.pooja_name }}
                 <div class="small-muted">{{ d.pooja_category }}</div>
+                {% if d.receipt_number %}<div class="small-muted">Receipt: <strong>{{ d.receipt_number }}</strong></div>{% endif %}
               </td>
-              <td>{{ d.rule_summary }}</td>
+              <td>
+                {{ d.rule_summary }}
+                {% if d.seva_start_date or d.seva_end_date %}
+                  <div class="small-muted">
+                    Valid: <span class="date-mono">{{ d.seva_start_date or '...' }}</span> to <span class="date-mono">{{ d.seva_end_date or 'Ongoing' }}</span>
+                    {% if d.seva_duration_months %}({{ d.seva_duration_months }} mo){% endif %}
+                  </div>
+                {% endif %}
+              </td>
               <td>{{ d.preferred_language }}</td>
               <td>
                 {% if d.active %}
@@ -75,14 +86,14 @@
                   <span class="badge badge-muted">Paused</span>
                 {% endif %}
               </td>
-              {% if admin %}
-                <td style="white-space: nowrap;">
-                  <a href="/devotees/{{ d.id }}/edit" class="btn btn-sm btn-secondary">Edit</a>
+              <td style="white-space: nowrap;">
+                <a href="/devotees/{{ d.id }}/edit" class="btn btn-sm btn-secondary">{% if admin %}Edit{% else %}Edit (Login){% endif %}</a>
+                {% if admin %}
                   <form method="post" action="/devotees/{{ d.id }}/delete" style="display: inline;" onsubmit="return confirm('Delete this devotee registration?');">
                     <button type="submit" class="btn btn-sm btn-danger">Delete</button>
                   </form>
-                </td>
-              {% endif %}
+                {% endif %}
+              </td>
             </tr>
           {% endfor %}
         </tbody>

@@ -139,6 +139,37 @@ def test_full_devotee_crud_multilingual_and_report_override(tmp_path: Path) -> N
     assert len(devs) == 1
     dev2_id = devs[0]["id"]
 
+    # Verify Edit link appears on report and /devotees/{id}/edit renders existing data cleanly
+    assert f"/devotees/{dev2_id}/edit" in nov_report.text
+    assert f"/devotees/{dev2_id}/edit" in list_resp.text
+    edit_page = client.get(f"/devotees/{dev2_id}/edit")
+    assert edit_page.status_code == 200
+    assert "रामचन्द्र शर्मा" in edit_page.text
+    assert "Update Registration" in edit_page.text
+
+    # Edit devotee 2 to pause/update pooja_name and verify update persists
+    edit_submit = client.post(
+        f"/devotees/{dev2_id}/edit",
+        data={
+            "name": "रामचन्द्र शर्मा (Updated)",
+            "gotra": "भारद्वाज",
+            "preferred_language": "sa",
+            "pooja_category": "masika",
+            "pooja_name": "रुद्राभिषेकम्",
+            "active": "true",
+            "calendar_type": "gregorian_date",
+            "frequency": "monthly",
+            "gregorian_day": "30",
+        },
+        follow_redirects=False,
+    )
+    assert edit_submit.status_code == 303
+    assert "msg=updated" in edit_submit.headers["location"]
+    updated_dev2 = db.get_devotee(dev2_id)
+    assert updated_dev2 is not None
+    assert updated_dev2["name"] == "रामचन्द्र शर्मा (Updated)"
+    assert updated_dev2["pooja_name"] == "रुद्राभिषेकम्"
+
     res_resp = client.post(
         "/reports/resolve",
         data={

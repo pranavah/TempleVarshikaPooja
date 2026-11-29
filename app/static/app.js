@@ -12,17 +12,22 @@
     var cal = calEl.value;
     var freq = freqEl.value;
 
-    // Auto-adjust frequency for weekly
+    // Auto-adjust frequency for weekly / pradosha / satyanarayana
     if (cal === "weekly") {
       freqEl.value = "weekly";
       freq = "weekly";
-    } else if (freq === "weekly") {
-      freqEl.value = "yearly";
-      freq = "yearly";
+    } else if (cal === "pradosha_pooja") {
+      freqEl.value = "fortnightly";
+      freq = "fortnightly";
+    } else if (freq === "weekly" || freq === "fortnightly") {
+      freqEl.value = cal === "satyanarayana_purnima" ? "monthly" : "yearly";
+      freq = freqEl.value;
     }
 
-    // Show/hide month_scope only when relevant (sankashta_chaturthi or weekly)
-    var showScope = cal === "sankashta_chaturthi" || cal === "weekly";
+    var showScope =
+      cal === "sankashta_chaturthi" ||
+      cal === "weekly" ||
+      (cal === "satyanarayana_purnima" && freq === "yearly");
     toggleGroup("grp_month_scope", showScope);
 
     var scope = scopeEl.value;
@@ -49,7 +54,15 @@
       cal === "lunar_nakshatra" || cal === "solar_nakshatra" || cal === "gregorian_nakshatra";
     var showWeekday = cal === "weekly";
     var showAdhika =
-      showLunarMonth || cal === "lunar_tithi" || cal === "lunar_nakshatra" || cal === "sankashta_chaturthi";
+      showLunarMonth ||
+      cal === "lunar_tithi" ||
+      cal === "lunar_nakshatra" ||
+      cal === "sankashta_chaturthi" ||
+      cal === "satyanarayana_purnima";
+
+    var isPradosha = cal === "pradosha_pooja";
+    var pradoshaModeEl = qs("pradosha_mode");
+    var pradoshaMode = pradoshaModeEl ? pradoshaModeEl.value : "recurring";
 
     toggleGroup("grp_lunar_month", showLunarMonth);
     toggleGroup("grp_solar_month", showSolarMonth);
@@ -61,6 +74,16 @@
     toggleGroup("grp_nakshatra", showNakshatra);
     toggleGroup("grp_weekday", showWeekday);
     toggleGroup("grp_adhika_preference", showAdhika);
+    toggleGroup("grp_pradosha_paksha", isPradosha);
+    toggleGroup("grp_pradosha_mode", isPradosha);
+    toggleGroup("grp_pradosha_dates", isPradosha && pradoshaMode === "selected_dates");
+
+    if (isPradosha && pradoshaMode === "selected_dates") {
+      var listEl = qs("pradosha_dates_list");
+      if (listEl && listEl.dataset.loaded !== "true") {
+        loadUpcomingPradoshas();
+      }
+    }
   }
 
   function toggleGroup(id, visible) {
@@ -72,6 +95,95 @@
       el.classList.add("hidden");
     }
   }
+
+  function recalcSevaEndDate() {
+    var startEl = qs("seva_start_date");
+    var durEl = qs("seva_duration_months");
+    var endEl = qs("seva_end_date");
+    if (!startEl || !durEl || !endEl) return;
+    var startVal = startEl.value;
+    var months = parseInt(durEl.value, 10);
+    if (!startVal || !months || months < 1) return;
+
+    var parts = startVal.split("-");
+    if (parts.length !== 3) return;
+    var y = parseInt(parts[0], 10);
+    var m = parseInt(parts[1], 10) - 1;
+    var d = parseInt(parts[2], 10);
+
+    var targetTotalMonths = y * 12 + m + months;
+    var endY = Math.floor(targetTotalMonths / 12);
+    var endM = targetTotalMonths % 12;
+    var daysInTargetMonth = new Date(endY, endM + 1, 0).getDate();
+    var anniv = new Date(endY, endM, Math.min(d, daysInTargetMonth));
+    anniv.setDate(anniv.getDate() - 1);
+
+    var yyyy = anniv.getFullYear();
+    var mm = String(anniv.getMonth() + 1).padStart(2, "0");
+    var dd = String(anniv.getDate()).padStart(2, "0");
+    endEl.value = yyyy + "-" + mm + "-" + dd;
+  }
+
+  async function loadUpcomingPradoshas() {
+    var listEl = qs("pradosha_dates_list");
+    if (!listEl) return;
+    var startEl = qs("seva_start_date");
+    var pkEl = qs("pradosha_paksha");
+    var startDate = startEl && startEl.value ? startEl.value : "";
+    var paksha = pkEl ? pkEl.value : "both";
+
+    // Preserve any currently checked dates
+    var checkedSet = new Set();
+    var existingJson = listEl.dataset.selected || "[]";
+    try {
+      JSON.parse(existingJson).forEach(function (d) { checkedSet.add(d); });
+    } catch (e) {}
+    listEl.querySelectorAll("input[name='selected_dates']:checked").forEach(function (cb) {
+      checkedSet.add(cb.value);
+    });
+
+    listEl.innerHTML = "<span class='small-muted'>Loading upcoming Pradosha dates...</span>";
+    try {
+      var params = new URLSearchParams({
+        start_date: startDate,
+        months: "12",
+        pradosha_paksha: paksha,
+      });
+      var resp = await fetch("/api/upcoming-pradoshas?" + params.toString());
+      var data = await resp.json();
+      var items = data.pradoshas || [];
+      if (items.length === 0) {
+        listEl.innerHTML = "<span class='small-muted'>No Pradosha dates found.</span>";
+        return;
+      }
+      var html = "<div style='display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:6px;'>";
+      items.forEach(function (item) {
+        var checked = checkedSet.has(item.date_str) ? "checked" : "";
+        html +=
+          "<label style='display:flex; align-items:center; gap:6px; font-weight:500; padding:5px 8px; background:#fff; border:1px solid var(--border); border-radius:6px;'>" +
+          "<input type='checkbox' name='selected_dates' value='" + escapeHtml(item.date_str) + "' " + checked + " />" +
+          "<span><span class='date-mono'>" + escapeHtml(item.date_str) + "</span> — " + escapeHtml(item.tag) +
+          " <span class='small-muted'>(" + escapeHtml(item.lunar_month) + " " + escapeHtml(item.paksha) + ", Sunset " + escapeHtml(item.sunset_ist) + ")</span></span>" +
+          "</label>";
+      });
+      html += "</div>";
+      listEl.innerHTML = html;
+      listEl.dataset.loaded = "true";
+    } catch (err) {
+      listEl.innerHTML = "<span class='alert alert-danger'>Could not load Pradosha dates.</span>";
+    }
+  }
+
+  window.selectPradoshaCount = function (count) {
+    var listEl = qs("pradosha_dates_list");
+    if (!listEl) return;
+    var cbs = listEl.querySelectorAll("input[name='selected_dates']");
+    cbs.forEach(function (cb, idx) {
+      cb.checked = idx < count;
+    });
+  };
+
+  window.loadUpcomingPradoshas = loadUpcomingPradoshas;
 
   async function refreshRulePreview() {
     var btn = qs("btn_preview_rule");
@@ -98,6 +210,8 @@
       "nakshatra",
       "weekday",
       "adhika_preference",
+      "pradosha_paksha",
+      "pradosha_mode",
     ];
     fields.forEach(function (f) {
       var el = qs(f);
@@ -105,6 +219,14 @@
         params.set(f, el.value);
       }
     });
+
+    var checkedDates = [];
+    document.querySelectorAll("input[name='selected_dates']:checked").forEach(function (cb) {
+      checkedDates.push(cb.value);
+    });
+    if (checkedDates.length > 0) {
+      params.set("selected_dates", checkedDates.join(","));
+    }
 
     out.innerHTML = "<p class='small-muted'>Computing Panchanga dates...</p>";
     try {
@@ -176,9 +298,22 @@
 
   document.addEventListener("DOMContentLoaded", function () {
     updateDevoteeRuleVisibility();
-    ["calendar_type", "frequency", "month_scope"].forEach(function (id) {
+    ["calendar_type", "frequency", "month_scope", "pradosha_mode"].forEach(function (id) {
       var el = qs(id);
       if (el) el.addEventListener("change", updateDevoteeRuleVisibility);
+    });
+    var pkEl = qs("pradosha_paksha");
+    if (pkEl) {
+      pkEl.addEventListener("change", function () {
+        var modeEl = qs("pradosha_mode");
+        if (modeEl && modeEl.value === "selected_dates") {
+          loadUpcomingPradoshas();
+        }
+      });
+    }
+    ["seva_start_date", "seva_duration_months"].forEach(function (id) {
+      var el = qs(id);
+      if (el) el.addEventListener("change", recalcSevaEndDate);
     });
     var prevBtn = qs("btn_preview_rule");
     if (prevBtn) {

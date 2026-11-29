@@ -57,14 +57,23 @@ from app.i18n import (
     t,
 )
 from app.bulk_import import devotee_dedup_key, generate_csv_template, generate_xlsx_template, parse_bulk_upload
+from app.email_service import (
+    build_monthly_report_email,
+    build_test_email,
+    email_settings_from_app,
+    parse_recipients,
+    send_email_message,
+)
 from app.models import build_devotee_doc_from_form
 from app.panchanga import (
     compute_month_days_cached,
     get_month_days,
+    get_month_temple_festivals,
+    get_upcoming_pradoshas,
     resolve_rule_for_month,
     summarize_rule,
 )
-from app.report import generate_monthly_report, location_from_settings
+from app.report import generate_monthly_report, generate_report_csv, location_from_settings
 
 APP_DIR = Path(__file__).resolve().parent
 
@@ -96,6 +105,7 @@ def create_app(
     app.state.db = db
     app.state.rate_limiter = LoginRateLimiter(max_attempts=5, window_seconds=900)
     app.state.http_client_factory = lambda: httpx.AsyncClient(timeout=15.0)
+    app.state.email_sender = send_email_message
 
     @app.middleware("http")
     async def security_headers_middleware(request: Request, call_next: Any) -> Any:
@@ -663,6 +673,7 @@ def create_app(
             "today": today,
             "today_str": today.strftime("%Y-%m-%d"),
             "today_panchanga": today_panchanga,
+            "festivals": get_month_temple_festivals(today.year, today.month, loc, lang=ctx["lang"]),
             "report": report,
             "total_devotees": len(all_devotees),
             "active_devotees": sum(1 for d in all_devotees if d.get("active", True)),
@@ -817,7 +828,9 @@ def create_app(
         auth = require_admin_or_redirect(request)
         if isinstance(auth, RedirectResponse):
             return auth
-        form = dict(await request.form())
+        form_data = await request.form()
+        form = dict(form_data)
+        form["selected_dates"] = form_data.getlist("selected_dates")
         try:
             doc = build_devotee_doc_from_form(form)
         except Exception as exc:
@@ -830,6 +843,13 @@ def create_app(
 
         db.create_devotee(doc)
         return RedirectResponse(url="/devotees?msg=created", status_code=303)
+
+    @app.get("/devotees/edit")
+    def devotee_edit_index(request: Request) -> RedirectResponse:
+        auth = require_admin_or_redirect(request)
+        if isinstance(auth, RedirectResponse):
+            return auth
+        return RedirectResponse(url="/devotees", status_code=303)
 
     @app.get("/devotees/{devotee_id}/edit", response_class=HTMLResponse)
     def devotee_edit_form(request: Request, devotee_id: str) -> Any:
@@ -850,7 +870,9 @@ def create_app(
         auth = require_admin_or_redirect(request)
         if isinstance(auth, RedirectResponse):
             return auth
-        form = dict(await request.form())
+        form_data = await request.form()
+        form = dict(form_data)
+        form["selected_dates"] = form_data.getlist("selected_dates")
         try:
             doc = build_devotee_doc_from_form(form)
         except Exception as exc:
@@ -873,7 +895,23 @@ def create_app(
         db.delete_devotee(devotee_id)
         return RedirectResponse(url="/devotees?msg=deleted", status_code=303)
 
-    # --- Live Rule Preview API ---
+    # --- Live Rule Preview & Upcoming Pradosha APIs ---
+    @app.get("/api/upcoming-pradoshas")
+    def upcoming_pradoshas_api(
+        request: Request,
+        start_date: str = "",
+        months: int = Query(default=12, ge=1, le=24),
+        pradosha_paksha: str = "both",
+    ) -> JSONResponse:
+        lang = get_lang(request)
+        loc = location_from_settings(db.get_settings())
+        try:
+            s_dt = datetime.strptime(start_date.strip(), "%Y-%m-%d").date() if start_date.strip() else date.today()
+        except ValueError:
+            s_dt = date.today()
+        items = get_upcoming_pradoshas(s_dt, months, pradosha_paksha, loc, lang=lang)
+        return JSONResponse({"pradoshas": items})
+
     @app.get("/api/preview-rule")
     def preview_rule(
         request: Request,
@@ -891,9 +929,13 @@ def create_app(
         nakshatra: int | None = None,
         weekday: int | None = None,
         adhika_preference: str = "nija",
+        pradosha_paksha: str = "both",
+        pradosha_mode: str = "recurring",
+        selected_dates: str = "",
     ) -> JSONResponse:
         lang = get_lang(request)
         loc = location_from_settings(db.get_settings())
+        sel_list = [x.strip() for x in selected_dates.split(",") if x.strip()]
         rule = {
             "calendar_type": calendar_type,
             "frequency": frequency,
@@ -908,6 +950,9 @@ def create_app(
             "nakshatra": nakshatra,
             "weekday": weekday,
             "adhika_preference": adhika_preference,
+            "pradosha_paksha": pradosha_paksha,
+            "pradosha_mode": pradosha_mode,
+            "selected_dates": sel_list,
         }
         all_occurrences: list[dict[str, Any]] = []
         for m in range(1, 13):
@@ -939,6 +984,7 @@ def create_app(
         only_doubts: bool = False,
         calendar_type: str = "",
         msg: str = "",
+        error: str = "",
     ) -> HTMLResponse:
         ctx = base_ctx(request, "reports")
         report = generate_monthly_report(
@@ -949,15 +995,88 @@ def create_app(
             only_doubts=only_doubts,
             calendar_filter=calendar_type,
         )
+        email_cfg = email_settings_from_app(ctx["settings"], cfg, ctx["temple_display_name"])
         ctx.update({
             "report": report,
             "selected_year": year,
             "selected_month": month,
             "only_doubts": only_doubts,
             "selected_cal_type": calendar_type,
+            "email_cfg": email_cfg,
             "msg": msg,
+            "error": error,
         })
         return templates.TemplateResponse(request, "reports.html", ctx)
+
+    @app.post("/reports/email")
+    def report_send_email(
+        request: Request,
+        year: int = Form(...),
+        month: int = Form(...),
+        to_emails: str = Form(...),
+        subject_override: str = Form(""),
+        custom_note: str = Form(""),
+        calendar_type: str = Form(""),
+        only_doubts: str = Form(""),
+        attach_csv: str = Form(""),
+    ) -> Any:
+        auth = require_admin_or_redirect(request)
+        if isinstance(auth, RedirectResponse):
+            return auth
+
+        ctx = base_ctx(request, "reports")
+        email_cfg = email_settings_from_app(ctx["settings"], cfg, ctx["temple_display_name"])
+        only_doubts_flag = only_doubts.lower() in {"1", "true", "on", "yes"}
+        attach_csv_flag = attach_csv.lower() in {"1", "true", "on", "yes"}
+
+        try:
+            recipients = parse_recipients(to_emails)
+            report = generate_monthly_report(
+                db,
+                year,
+                month,
+                lang=ctx["lang"],
+                only_doubts=only_doubts_flag,
+                calendar_filter=calendar_type,
+            )
+            email_msg = build_monthly_report_email(
+                report=report,
+                recipients=recipients,
+                email_cfg=email_cfg,
+                temple_display_name=ctx["temple_display_name"],
+                temple_org_label=ctx["temple_org_label"],
+                settings_doc=ctx["settings"],
+                lang=ctx["lang"],
+                subject_override=subject_override,
+                custom_note=custom_note,
+                attach_csv=attach_csv_flag,
+            )
+            app.state.email_sender(email_msg, email_cfg)
+        except Exception as exc:
+            report = generate_monthly_report(
+                db,
+                year,
+                month,
+                lang=ctx["lang"],
+                only_doubts=only_doubts_flag,
+                calendar_filter=calendar_type,
+            )
+            ctx.update({
+                "report": report,
+                "selected_year": year,
+                "selected_month": month,
+                "only_doubts": only_doubts_flag,
+                "selected_cal_type": calendar_type,
+                "email_cfg": email_cfg,
+                "msg": "",
+                "error": f"Failed to send email: {exc}",
+            })
+            return templates.TemplateResponse(request, "reports.html", ctx, status_code=400)
+
+        return RedirectResponse(
+            url=f"/reports?{urlencode({'year': year, 'month': month, 'msg': 'emailed'})}",
+            status_code=303,
+        )
 
     @app.post("/reports/resolve")
     def report_resolve_doubt(
@@ -1008,46 +1127,10 @@ def create_app(
     ) -> StreamingResponse:
         lang = get_lang(request)
         report = generate_monthly_report(db, year, month, lang=lang, calendar_filter=calendar_type)
-
-        buf = io.StringIO()
-        buf.write("\ufeff")  # UTF-8 BOM for Excel Indian-language compatibility
-        writer = csv.writer(buf)
-        writer.writerow([
-            "Pooja Date (yyyy-MM-dd)",
-            "Devotee Name",
-            "Gotra",
-            "Janma Nakshatra",
-            "Phone",
-            "Preferred Language",
-            "Pooja Category",
-            "Pooja Name",
-            "Calendar Rule",
-            "Status",
-            "Doubt / Note",
-            "Panchanga Details",
-            "Sankalpa Notes",
-        ])
-        for row in report["rows"]:
-            status = "Admin Confirmed" if row["is_resolved"] else ("Needs Decision" if row["needs_decision"] else "Confirmed")
-            writer.writerow([
-                row["final_date"],
-                row["devotee_name"],
-                row["gotra"],
-                row["janma_nakshatra"],
-                row["phone"],
-                row["preferred_language"],
-                row["pooja_category"],
-                row["pooja_name"],
-                row["rule_summary"],
-                status,
-                row["doubt_reason"],
-                row["panchanga_details"],
-                row["sankalpa_notes"],
-            ])
-
+        csv_content = generate_report_csv(report)
         filename = f"varshika_pooja_report_{year}_{month:02d}.csv"
         return StreamingResponse(
-            iter([buf.getvalue()]),
+            iter([csv_content]),
             media_type="text/csv; charset=utf-8",
             headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
@@ -1066,19 +1149,22 @@ def create_app(
             "selected_year": year,
             "selected_month": month,
             "month_days": month_days,
+            "festivals": get_month_temple_festivals(year, month, loc, lang=ctx["lang"]),
             "location": loc,
         })
         return templates.TemplateResponse(request, "panchanga_explorer.html", ctx)
 
     # --- Temple Settings ---
     @app.get("/settings", response_class=HTMLResponse)
-    def settings_page(request: Request, msg: str = "") -> Any:
+    def settings_page(request: Request, msg: str = "", error: str = "") -> Any:
         auth = require_admin_or_redirect(request)
         if isinstance(auth, RedirectResponse):
             return auth
         ctx = base_ctx(request, "settings")
         ctx["presets"] = CITY_PRESETS
+        ctx["email_cfg"] = email_settings_from_app(ctx["settings"], cfg, ctx["temple_display_name"])
         ctx["msg"] = msg
+        ctx["error"] = error
         return templates.TemplateResponse(request, "settings.html", ctx)
 
     @app.post("/settings")
@@ -1134,6 +1220,62 @@ def create_app(
         })
         compute_month_days_cached.cache_clear()
         return RedirectResponse(url="/settings?msg=saved", status_code=303)
+
+    @app.post("/settings/email")
+    def settings_email_submit(
+        request: Request,
+        smtp_enabled: str = Form(""),
+        smtp_host: str = Form(""),
+        smtp_port: int = Form(587),
+        smtp_security: str = Form("starttls"),
+        smtp_username: str = Form(""),
+        smtp_password: str = Form(""),
+        smtp_from_email: str = Form(""),
+        smtp_from_name: str = Form(""),
+        default_report_recipients: str = Form(""),
+    ) -> Any:
+        auth = require_admin_or_redirect(request)
+        if isinstance(auth, RedirectResponse):
+            return auth
+
+        updates: dict[str, Any] = {
+            "smtp_enabled": smtp_enabled.lower() in {"1", "true", "on", "yes"},
+            "smtp_host": smtp_host.strip(),
+            "smtp_port": int(smtp_port),
+            "smtp_security": smtp_security.strip().lower() if smtp_security.strip().lower() in {"starttls", "ssl", "none"} else "starttls",
+            "smtp_username": smtp_username.strip(),
+            "smtp_from_email": smtp_from_email.strip(),
+            "smtp_from_name": smtp_from_name.strip(),
+            "default_report_recipients": default_report_recipients.strip(),
+        }
+        if smtp_password.strip():
+            updates["smtp_password_enc"] = encrypt_secret(smtp_password.strip(), cfg.secret_key)
+        db.update_settings(updates)
+        return RedirectResponse(url="/settings?msg=email_saved", status_code=303)
+
+    @app.post("/settings/email/test")
+    def settings_email_test(
+        request: Request,
+        test_recipient: str = Form(...),
+    ) -> Any:
+        auth = require_admin_or_redirect(request)
+        if isinstance(auth, RedirectResponse):
+            return auth
+
+        ctx = base_ctx(request, "settings")
+        email_cfg = email_settings_from_app(ctx["settings"], cfg, ctx["temple_display_name"])
+        try:
+            recipients = parse_recipients(test_recipient)
+            msg_obj = build_test_email(recipients[0], email_cfg, ctx["temple_display_name"])
+            app.state.email_sender(msg_obj, email_cfg)
+        except Exception as exc:
+            ctx["presets"] = CITY_PRESETS
+            ctx["email_cfg"] = email_cfg
+            ctx["msg"] = ""
+            ctx["error"] = f"Test email failed: {exc}"
+            return templates.TemplateResponse(request, "settings.html", ctx, status_code=400)
+
+        return RedirectResponse(url="/settings?msg=email_tested", status_code=303)
 
     return app
 

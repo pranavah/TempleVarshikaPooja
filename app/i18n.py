@@ -189,6 +189,16 @@ CALENDAR_TYPES = [
         "kn": "ಸಂಕಷ್ಟಹರ ಚತುರ್ಥಿ (ಚಂದ್ರೋದಯ ಪೂರ್ವ ಕೃಷ್ಣ ಚತುರ್ಥಿ)",
         "sa": "सङ्कष्टहर चतुर्थी (चन्द्रोदय पूर्व कृष्ण चतुर्थी)",
     }),
+    ("satyanarayana_purnima", {
+        "en": "Satyanarayana Pooja (Monthly Lunar Purnima)",
+        "kn": "ಸತ್ಯನಾರಾಯಣ ಪೂಜೆ (ಮಾಸಿಕ ಹುಣ್ಣಿಮೆ)",
+        "sa": "सत्यनारायण पूजा (मासिक पूर्णिमा)",
+    }),
+    ("pradosha_pooja", {
+        "en": "Pradosha Pooja (Shiva Panchayatana Sannidhi — Fortnightly Evening)",
+        "kn": "ಪ್ರದೋಷ ಪೂಜೆ (ಶಿವ ಪಂಚಾಯತನ ಸನ್ನಿಧಿ — ಪಾಕ್ಷಿಕ ಸಂಜೆ)",
+        "sa": "प्रदोष पूजा (शिव पञ्चायतन सन्निधिः — पाक्षिक सायङ्कालः)",
+    }),
     ("weekly", {
         "en": "Weekday (Every Week / Specific Month)",
         "kn": "ವಾರದ ದಿನ (ಪ್ರತಿ ವಾರ / ನಿರ್ದಿಷ್ಟ ಮಾಸ)",

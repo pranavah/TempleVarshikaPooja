@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 from typing import Any
 
 from app.db import DatabaseManager
@@ -40,12 +42,19 @@ def generate_monthly_report(
 
     for dev in devotees:
         rule = dev.get("schedule", {})
+        seva_start = str(dev.get("seva_start_date") or "").strip()
+        seva_end = str(dev.get("seva_end_date") or "").strip()
         occurrences = resolve_rule_for_month(rule, year, month, loc, lang=lang)
         for occ in occurrences:
             ov = overrides.get((dev["id"], occ.occurrence_key))
             is_resolved = ov is not None
             computed_date = occ.date_str
             final_date = ov["selected_date"] if ov else occ.date_str
+            if final_date and final_date != "SKIP":
+                if seva_start and final_date < seva_start:
+                    continue
+                if seva_end and final_date > seva_end:
+                    continue
             has_unresolved_doubt = occ.has_doubt and not is_resolved
 
             if only_doubts and not (occ.has_doubt or is_resolved):
@@ -61,6 +70,10 @@ def generate_monthly_report(
                 "pooja_category": dev.get("pooja_category", "shashvata"),
                 "pooja_name": dev.get("pooja_name", ""),
                 "sankalpa_notes": dev.get("sankalpa_notes", ""),
+                "receipt_number": dev.get("receipt_number", ""),
+                "seva_start_date": seva_start,
+                "seva_duration_months": dev.get("seva_duration_months"),
+                "seva_end_date": seva_end,
                 "calendar_type": rule.get("calendar_type", ""),
                 "calendar_type_label": label_calendar_type(rule.get("calendar_type", ""), lang),
                 "rule_summary": occ.rule_summary,
@@ -99,3 +112,51 @@ def generate_monthly_report(
         "needs_decision_count": needs_decision_count,
         "resolved_count": resolved_count,
     }
+
+
+def generate_report_csv(report: dict[str, Any]) -> str:
+    """Serialize a generated monthly report into a UTF-8 BOM CSV string."""
+    buf = io.StringIO()
+    buf.write("\ufeff")
+    writer = csv.writer(buf)
+    writer.writerow([
+        "Pooja Date (yyyy-MM-dd)",
+        "Devotee Name",
+        "Gotra",
+        "Janma Nakshatra",
+        "Phone",
+        "Preferred Language",
+        "Pooja Category",
+        "Pooja Name",
+        "Receipt No.",
+        "Seva End Date",
+        "Calendar Rule",
+        "Status",
+        "Doubt / Note",
+        "Panchanga Details",
+        "Sankalpa Notes",
+    ])
+    for row in report["rows"]:
+        status = (
+            "Admin Confirmed"
+            if row["is_resolved"]
+            else ("Needs Decision" if row["needs_decision"] else "Confirmed")
+        )
+        writer.writerow([
+            row["final_date"],
+            row["devotee_name"],
+            row["gotra"],
+            row["janma_nakshatra"],
+            row["phone"],
+            row["preferred_language"],
+            row["pooja_category"],
+            row["pooja_name"],
+            row.get("receipt_number", ""),
+            row.get("seva_end_date", ""),
+            row["rule_summary"],
+            status,
+            row["doubt_reason"],
+            row["panchanga_details"],
+            row["sankalpa_notes"],
+        ])
+    return buf.getvalue()
