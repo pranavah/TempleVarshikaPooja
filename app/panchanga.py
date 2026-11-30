@@ -1366,11 +1366,23 @@ def get_month_temple_festivals(
     sankashtas = []
     for occ in sankashta_occs:
         d = day_map.get(occ.date_str or "")
+        if d is not None:
+            mr_lm = (
+                d.moonrise_lunar_month
+                if d.moonrise_lunar_month is not None
+                else d.lunar_month
+            )
+            s_weekday = label_weekday(d.weekday, lang)
+            s_moonrise = d.moonrise_ist or ""
+        else:
+            mr_lm = 1
+            s_weekday = ""
+            s_moonrise = ""
         sankashtas.append({
             "date_str": occ.date_str,
-            "weekday": label_weekday(d.weekday, lang) if d else "",
-            "lunar_month": label_lunar_month(d.moonrise_lunar_month or (d.lunar_month if d else 1), lang),
-            "moonrise_ist": d.moonrise_ist if d else "",
+            "weekday": s_weekday,
+            "lunar_month": label_lunar_month(mr_lm, lang),
+            "moonrise_ist": s_moonrise,
             "has_doubt": occ.has_doubt,
             "doubt_reason": occ.doubt_reason,
         })

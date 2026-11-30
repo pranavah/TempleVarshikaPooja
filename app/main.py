@@ -64,6 +64,7 @@ from app.email_service import (
     parse_recipients,
     send_email_message,
 )
+from app.festivals import get_month_observances
 from app.models import build_devotee_doc_from_form
 from app.panchanga import (
     compute_month_days_cached,
@@ -1151,7 +1152,7 @@ def create_app(
             "selected_year": year,
             "selected_month": month,
             "month_days": month_days,
-            "festivals": get_month_temple_festivals(year, month, loc, lang=ctx["lang"]),
+            "festivals": get_month_observances(year, month, loc, lang=ctx["lang"]),
             "location": loc,
         })
         return templates.TemplateResponse(request, "panchanga_explorer.html", ctx)
