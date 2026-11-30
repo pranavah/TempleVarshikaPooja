@@ -4,6 +4,11 @@
   <div class="alert alert-success">Administrator date decision saved for this month.</div>
 {% elif msg == 'cleared' %}
   <div class="alert alert-warning">Administrator date override cleared; reverted to computed Panchanga date.</div>
+{% elif msg == 'emailed' %}
+  <div class="alert alert-success">Monthly Pooja Report emailed successfully!</div>
+{% endif %}
+{% if error %}
+  <div class="alert alert-danger">{{ error }}</div>
 {% endif %}
 
 <div class="card no-print">
@@ -45,6 +50,43 @@
       <button type="submit" class="btn btn-primary">{{ t('generate_report') }}</button>
     </div>
   </form>
+
+  {% if admin %}
+    <hr style="border: none; border-top: 1px solid var(--border); margin: 18px 0;" />
+    <h3 style="color: var(--primary); margin-top: 0;">Send This Monthly Report via Email</h3>
+    {% if not email_cfg.is_ready %}
+      <div class="alert alert-warning">
+        Email integration is not configured yet. <a href="/settings">Configure SMTP settings</a> to send monthly reports by email.
+      </div>
+    {% endif %}
+    <form method="post" action="/reports/email">
+      <input type="hidden" name="year" value="{{ selected_year }}" />
+      <input type="hidden" name="month" value="{{ selected_month }}" />
+      <input type="hidden" name="calendar_type" value="{{ selected_cal_type }}" />
+      <input type="hidden" name="only_doubts" value="{{ 'true' if only_doubts else '' }}" />
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="to_emails">Recipient Email(s) (comma-separated) *</label>
+          <input type="text" id="to_emails" name="to_emails" required value="{{ email_cfg.default_recipients or settings.get('temple_email', '') }}" placeholder="priest@temple.org, office@temple.org" />
+        </div>
+        <div class="form-group">
+          <label for="subject_override">Subject (optional)</label>
+          <input type="text" id="subject_override" name="subject_override" placeholder="{{ temple_display_name }} — {{ label_gregorian_month(selected_month) }} {{ selected_year }} Pooja Report" />
+        </div>
+        <div class="form-group">
+          <label for="custom_note">Optional Note / Message</label>
+          <input type="text" id="custom_note" name="custom_note" placeholder="e.g., Please review Sankashta &amp; Pradosha arrangements." />
+        </div>
+        <div class="form-group" style="justify-content: flex-end;">
+          <label style="display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
+            <input type="checkbox" name="attach_csv" value="true" checked />
+            Attach UTF-8 CSV file
+          </label>
+          <button type="submit" class="btn btn-accent">Send Monthly Report Email</button>
+        </div>
+      </div>
+    </form>
+  {% endif %}
 </div>
 
 <div class="card">
@@ -91,6 +133,7 @@
               </td>
               <td>
                 <strong>{{ r.devotee_name }}</strong>
+                {% if admin %}<a href="/devotees/{{ r.devotee_id }}/edit" class="small-muted no-print" style="margin-left: 6px;">[Edit]</a>{% endif %}
                 {% if r.gotra %}<div class="small-muted">Gotra: {{ r.gotra }}</div>{% endif %}
                 {% if r.janma_nakshatra %}<div class="small-muted">Star: {{ r.janma_nakshatra }}</div>{% endif %}
                 {% if r.phone %}<div class="small-muted">{{ r.phone }}</div>{% endif %}
@@ -98,6 +141,7 @@
               <td>
                 {{ r.pooja_name }}
                 <div class="small-muted">Lang: {{ r.preferred_language }}</div>
+                {% if r.receipt_number %}<div class="small-muted">Receipt: <strong>{{ r.receipt_number }}</strong>{% if r.seva_end_date %} (Ends {{ r.seva_end_date }}){% endif %}</div>{% endif %}
                 {% if r.sankalpa_notes %}<div class="small-muted">{{ r.sankalpa_notes }}</div>{% endif %}
               </td>
               <td>

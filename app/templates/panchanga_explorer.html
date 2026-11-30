@@ -24,41 +24,87 @@
     </div>
   </form>
 
+  <div class="grid grid-3" style="margin-bottom: 18px;">
+    <div class="stat-card">
+      <div class="small-muted">Pradosha Pooja (Shiva Panchayatana Sannidhi — Evening)</div>
+      {% for p in festivals.pradoshas %}
+        <div style="margin-top: 4px;">
+          <span class="date-mono">{{ p.date_str }}</span> — <strong>{{ p.tag }}</strong>
+          <span class="small-muted">({{ p.lunar_month }} {{ p.paksha }}, Sunset {{ p.sunset_ist }})</span>
+        </div>
+      {% else %}
+        <div class="small-muted">No Pradosha in this month</div>
+      {% endfor %}
+    </div>
+    <div class="stat-card">
+      <div class="small-muted">Satyanarayana Pooja (Lunar Purnima)</div>
+      {% for pu in festivals.purnimas %}
+        <div style="margin-top: 4px;">
+          <span class="date-mono">{{ pu.date_str }}</span> — <strong>{{ pu.lunar_month }} Purnima</strong>
+          <span class="small-muted">({{ pu.weekday }}, Sunset {{ pu.sunset_ist }})</span>
+        </div>
+      {% else %}
+        <div class="small-muted">No Purnima in this month</div>
+      {% endfor %}
+    </div>
+    <div class="stat-card">
+      <div class="small-muted">Sankashta Hara Chaturthi (Pre-Moonrise)</div>
+      {% for s in festivals.sankashtas %}
+        <div style="margin-top: 4px;">
+          <span class="date-mono">{{ s.date_str }}</span> — <strong>{{ s.lunar_month }} Chaturthi</strong>
+          <span class="small-muted">({{ s.weekday }}, Moonrise {{ s.moonrise_ist }})</span>
+        </div>
+      {% else %}
+        <div class="small-muted">No Sankashta Chaturthi in this month</div>
+      {% endfor %}
+    </div>
+  </div>
+
   <div class="table-wrap">
     <table>
       <thead>
         <tr>
           <th>Date (yyyy-MM-dd)</th>
           <th>Weekday</th>
-          <th>Sunrise / Moonrise</th>
+          <th>Sunrise / Sunset / Moonrise</th>
           <th>Amavasyanta Lunar Month</th>
           <th>Sunrise Paksha &amp; Tithi</th>
-          <th>Pre-Moonrise Tithi (Sankashta)</th>
+          <th>Evening (Sunset) &amp; Pre-Moonrise</th>
           <th>Sunrise Nakshatra</th>
           <th>Solar Month &amp; Tedi</th>
         </tr>
       </thead>
       <tbody>
         {% for d in month_days %}
-          <tr class="{% if d.moonrise_tithi_30 == 19 %}row-doubt{% endif %}">
+          <tr class="{% if d.moonrise_tithi_30 == 19 or d.sunset_tithi_30 in (13, 28, 15) %}row-doubt{% endif %}">
             <td class="date-mono">{{ d.gregorian_date.strftime('%Y-%m-%d') }}</td>
             <td>{{ label_weekday(d.weekday) }}</td>
             <td>
-              <div>SR: {{ d.sunrise_ist }}</div>
+              <div>SR: {{ d.sunrise_ist }} | SS: {{ d.sunset_ist }}</div>
               <div class="small-muted">MR: {{ d.moonrise_ist or 'No rise' }}</div>
             </td>
             <td>
               {% if d.is_adhika_month %}<span class="badge badge-info">Adhika</span> {% endif %}
               {{ label_lunar_month(d.lunar_month) }}
             </td>
-            <td>{{ label_paksha(d.paksha) }} {{ label_tithi(d.paksha, d.tithi_15) }}</td>
             <td>
-              {% if d.moonrise_tithi_30 %}
-                {{ label_paksha(d.moonrise_paksha) }} {{ label_tithi(d.moonrise_paksha, d.moonrise_tithi_15) }}
-                {% if d.moonrise_tithi_30 == 19 %}<span class="badge badge-warning">Sankashta</span>{% endif %}
-              {% else %}
-                <span class="small-muted">No Moonrise</span>
-              {% endif %}
+              {{ label_paksha(d.paksha) }} {{ label_tithi(d.paksha, d.tithi_15) }}
+              {% if d.tithi_30 == 15 %}<span class="badge badge-info">Purnima</span>{% endif %}
+            </td>
+            <td>
+              <div>
+                Sunset: {{ label_paksha(d.sunset_paksha) }} {{ label_tithi(d.sunset_paksha, d.sunset_tithi_15) }}
+                {% if d.sunset_tithi_30 in (13, 28) %}<span class="badge badge-warning">Pradosha</span>{% endif %}
+                {% if d.sunset_tithi_30 == 15 %}<span class="badge badge-info">Satyanarayana</span>{% endif %}
+              </div>
+              <div class="small-muted">
+                {% if d.moonrise_tithi_30 %}
+                  Moonrise: {{ label_paksha(d.moonrise_paksha) }} {{ label_tithi(d.moonrise_paksha, d.moonrise_tithi_15) }}
+                  {% if d.moonrise_tithi_30 == 19 %}<span class="badge badge-warning">Sankashta</span>{% endif %}
+                {% else %}
+                  No Moonrise
+                {% endif %}
+              </div>
             </td>
             <td>{{ label_nakshatra(d.nakshatra) }}</td>
             <td>{{ label_solar_month(d.solar_month) }} — {{ d.solar_tedi }}</td>

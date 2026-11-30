@@ -46,6 +46,14 @@ class AppConfig:
     host: str = "127.0.0.1"
     port: int = 8080
     reload: bool = True
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_security: str = "starttls"
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
+    smtp_from_name: str = ""
+    default_report_recipients: str = ""
 
 
 def get_config() -> AppConfig:
@@ -84,4 +92,12 @@ def get_config() -> AppConfig:
         host=os.getenv("APP_HOST", "127.0.0.1"),
         port=int(os.getenv("APP_PORT") or os.getenv("PORT") or "8080"),
         reload=os.getenv("APP_RELOAD", "true").lower() in {"1", "true", "yes"},
+        smtp_host=os.getenv("SMTP_HOST", ""),
+        smtp_port=int(os.getenv("SMTP_PORT") or "587"),
+        smtp_security=os.getenv("SMTP_SECURITY", "starttls"),
+        smtp_username=os.getenv("SMTP_USERNAME", ""),
+        smtp_password=os.getenv("SMTP_PASSWORD", ""),
+        smtp_from_email=os.getenv("SMTP_FROM_EMAIL", ""),
+        smtp_from_name=os.getenv("SMTP_FROM_NAME", ""),
+        default_report_recipients=os.getenv("DEFAULT_REPORT_RECIPIENTS", ""),
     )
