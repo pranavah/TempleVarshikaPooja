@@ -74,21 +74,21 @@ def _dates_for_badge(obs: dict, badge_name: str) -> list[str]:
 def test_spring_and_vaishakha_festivals_2026():
     mar = get_month_observances(2026, 3, LOC)
     mar_names = _all_names(mar)
-    assert "Yugaadi Amavasye" in mar_names
-    assert "Chandramaana Yugadi" in mar_names
+    assert _dates_for_badge(mar, "Yugaadi Amavasye") == ["2026-03-18"]
+    assert _dates_for_badge(mar, "Chandramaana Yugadi") == ["2026-03-19"]
     assert "Sri Ramanuja Jayanti" in mar_names
-    assert "Chandramana Sri Rama Navami" in mar_names
+    assert _dates_for_badge(mar, "Chandramana Sri Rama Navami") == ["2026-03-26"]
     assert "Meena Sankramana" in mar_names
     assert any("Maasa Shivaraatri" in n for n in mar_names)
 
     apr = get_month_observances(2026, 4, LOC)
     apr_names = _all_names(apr)
-    assert "Sri Hanumajjayanti" in apr_names
+    assert _dates_for_badge(apr, "Sri Hanumajjayanti") == ["2026-04-02"]
     assert "Soura Yugadi" in apr_names
     assert "Mesha Sankramana" in apr_names
-    assert "Akshaya Trutiya" in apr_names
+    assert _dates_for_badge(apr, "Akshaya Trutiya") == ["2026-04-20"]
     assert "Sri Shankara Jayanti" in apr_names
-    assert "Sri Narasimha Jayanti" in apr_names
+    assert _dates_for_badge(apr, "Sri Narasimha Jayanti") == ["2026-04-30"]
 
     may = get_month_observances(2026, 5, LOC)
     assert "Shanishvara Jayanti" in _all_names(may)
@@ -134,10 +134,36 @@ def test_ashadha_shravana_bhadrapada_2026():
     gv_dates = _dates_for_badge(sep, "Sri Ganeshotsavam")
     vv_date = _dates_for_badge(sep, "Sri Varasiddhi Vinaayaka Vrata")[0]
     ac_date = _dates_for_badge(sep, "Ananta Chaturdashi")[0]
+    assert vv_date == "2026-09-14"
+    assert _dates_for_badge(sep, "Rishi Panchami") == ["2026-09-15"]
     assert gv_dates[0] == vv_date
     assert gv_dates[-1] == ac_date
     assert len(gv_dates) == (date.fromisoformat(ac_date) - date.fromisoformat(vv_date)).days + 1
     assert any(s["name"] == "Sri Ganeshotsavam" for s in sep["spans"])
+
+
+def test_vinayaka_vrata_dharma_nirnaya_sindhu_edge_cases():
+    # 2022: Chaturthi starts after Madhyahna on Aug 30, covers full Madhyahna on Aug 31;
+    # Ganeshotsavam spans across Aug 31 -> Sep 9 boundary.
+    aug22 = get_month_observances(2022, 8, LOC)
+    sep22 = get_month_observances(2022, 9, LOC)
+    assert _dates_for_badge(aug22, "Sri Varasiddhi Vinaayaka Vrata") == ["2022-08-31"]
+    assert _dates_for_badge(aug22, "Sri Ganeshotsavam") == ["2022-08-31"]
+    assert _dates_for_badge(sep22, "Sri Ganeshotsavam")[0] == "2022-09-01"
+    assert _dates_for_badge(sep22, "Sri Ganeshotsavam")[-1] == "2022-09-09"
+
+    # 2023: Partial Madhyahna on Sep 18 (starts 12:39) vs full Madhyahna on Sep 19 -> Sep 19
+    sep23 = get_month_observances(2023, 9, LOC)
+    assert _dates_for_badge(sep23, "Sri Varasiddhi Vinaayaka Vrata") == ["2023-09-19"]
+
+    # 2024, 2025, 2027 standard Madhyahna cases
+    assert _dates_for_badge(get_month_observances(2024, 9, LOC), "Sri Varasiddhi Vinaayaka Vrata") == ["2024-09-07"]
+    assert _dates_for_badge(get_month_observances(2025, 8, LOC), "Sri Varasiddhi Vinaayaka Vrata") == ["2025-08-27"]
+    assert _dates_for_badge(get_month_observances(2027, 9, LOC), "Sri Varasiddhi Vinaayaka Vrata") == ["2027-09-04"]
+
+    # 2032: Sunrise Chaturthi on Sep 9 ends before Madhyahna (10:51); full Madhyahna is on Sep 8 -> Sep 8
+    sep32 = get_month_observances(2032, 9, LOC)
+    assert _dates_for_badge(sep32, "Sri Varasiddhi Vinaayaka Vrata") == ["2032-09-08"]
 
 
 def test_ashvayuja_kartika_margashira_2026():
@@ -145,12 +171,12 @@ def test_ashvayuja_kartika_margashira_2026():
     oct_names = _all_names(oct_obs)
     assert "Mahaalaya Amavasya" in oct_names
     assert "Sharannavaraatri Utsavam" in oct_names
-    assert "Sarasvati Pooje" in oct_names
-    assert "Durga Ashtami" in oct_names
-    assert "Mahaa Navami" in oct_names
-    assert "Ayudha Pooje" in oct_names
-    assert "Vijaya Dashami" in oct_names
-    assert "Vijaya Dashami Utsavam" in oct_names
+    assert _dates_for_badge(oct_obs, "Sarasvati Pooje") == ["2026-10-17"]
+    assert _dates_for_badge(oct_obs, "Durga Ashtami") == ["2026-10-19"]
+    assert _dates_for_badge(oct_obs, "Mahaa Navami") == ["2026-10-20"]
+    assert _dates_for_badge(oct_obs, "Ayudha Pooje") == ["2026-10-20"]
+    assert _dates_for_badge(oct_obs, "Vijaya Dashami") == ["2026-10-21"]
+    assert _dates_for_badge(oct_obs, "Vijaya Dashami Utsavam") == ["2026-10-21"]
     assert any(s["name"] == "Sharannavaraatri Utsavam" for s in oct_obs["spans"])
     # Sarasvati Pooje must fall inside Sharannavaraatri dates
     sn_dates = set(_dates_for_badge(oct_obs, "Sharannavaraatri Utsavam"))
@@ -159,15 +185,15 @@ def test_ashvayuja_kartika_margashira_2026():
 
     nov = get_month_observances(2026, 11, LOC)
     nov_names = _all_names(nov)
-    assert "Neeru Tumbo Habba" in nov_names
-    assert "Dhanvantri Trayodashi" in nov_names
-    assert "Naraka Chaturdashi" in nov_names
+    assert _dates_for_badge(nov, "Dhanvantri Trayodashi") == ["2026-11-06"]
+    assert _dates_for_badge(nov, "Neeru Tumbo Habba") == ["2026-11-07"]
+    assert _dates_for_badge(nov, "Naraka Chaturdashi") == ["2026-11-08"]
     assert "Mahaabhishekam to Sri Varasiddhi Vinaayaka Swami" in nov_names
-    assert "Dhanalakshmi Pooja" in nov_names
-    assert "Deepaavali Amavasye" in nov_names
-    assert "Bali Paadyami" in nov_names
+    assert _dates_for_badge(nov, "Dhanalakshmi Pooja") == ["2026-11-08"]
+    assert _dates_for_badge(nov, "Deepaavali Amavasye") == ["2026-11-08"]
+    assert _dates_for_badge(nov, "Bali Paadyami") == ["2026-11-10"]
     assert "Skanda Shashti" in nov_names
-    assert "Utthaana Dvaadashi" in nov_names
+    assert _dates_for_badge(nov, "Utthaana Dvaadashi") == ["2026-11-21"]
     assert "Kaartika Somavaara" in nov_names
     # Last Monday of Kartika 2026 falls in Dec, so Nov 30 must NOT be Kone Kaartika Somavaara
     assert "Kone Kaartika Somavaara" not in nov_names
@@ -184,8 +210,8 @@ def test_ashvayuja_kartika_margashira_2026():
     assert "Dhanurmaasa Praarambha" in dec_names
     assert "Dhanu Sankramana" in dec_names
     assert "Kumaara Shashti" in dec_names
-    assert "Sri Hanumadvrata" in dec_names
-    assert "Vaikuntha Ekaadashi" in dec_names
+    assert _dates_for_badge(dec, "Vaikuntha Ekaadashi") == ["2026-12-20"]
+    assert _dates_for_badge(dec, "Sri Hanumadvrata") == ["2026-12-22"]
     assert any(s["name"] == "Dhanurmaasa" for s in dec["spans"])
 
 

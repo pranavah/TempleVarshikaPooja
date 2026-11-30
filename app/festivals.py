@@ -1,7 +1,8 @@
-"""Karnataka / Ontikoppal Panchanga festivals, vratas, sankramanas, and temple observances."""
+"""Karnataka / Ontikoppal (Dharma Sindhu & Nirnaya Sindhu) Panchanga festivals & observances."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
 
@@ -14,64 +15,294 @@ from app.panchanga import (
     resolve_rule_for_month,
 )
 
-# Maps (lunar_month 1..12, tithi_30 1..30) -> list of (name, category) for Nija lunar months
-_LUNAR_TITHI_FESTIVALS: dict[tuple[int, int], list[tuple[str, str]]] = {
-    (1, 1): [("Chandramaana Yugadi", "utsava")],
-    (1, 9): [("Chandramana Sri Rama Navami", "utsava")],
-    (1, 15): [("Sri Hanumajjayanti", "utsava")],
-    (2, 3): [("Akshaya Trutiya", "utsava")],
-    (2, 5): [("Sri Shankara Jayanti", "utsava")],
-    (2, 14): [("Sri Narasimha Jayanti", "utsava")],
-    (2, 30): [("Shanishvara Jayanti", "utsava")],
-    (4, 11): [("Prathama Ekadashi", "utsava")],
-    (4, 15): [("Guru Purnima", "utsava")],
-    (5, 5): [("Naagara Panchami", "utsava")],
-    (5, 15): [("Yajurveda Upaakarma", "utsava")],
-    (6, 3): [("Sri Svarna Gouri Vrata", "utsava")],
-    (6, 4): [("Sri Varasiddhi Vinaayaka Vrata", "utsava")],
-    (6, 5): [("Rishi Panchami", "utsava")],
-    (6, 12): [("Vaamana Jayanti", "utsava")],
-    (6, 14): [("Ananta Chaturdashi", "utsava")],
-    (6, 16): [("Mahaalaya Paksha Aarambha", "utsava")],
-    (6, 30): [("Mahaalaya Amavasya", "utsava")],
-    (7, 8): [("Durga Ashtami", "utsava")],
-    (7, 9): [("Mahaa Navami", "utsava"), ("Ayudha Pooje", "utsava")],
-    (7, 10): [("Vijaya Dashami", "utsava"), ("Vijaya Dashami Utsavam", "utsava")],
-    (7, 28): [("Neeru Tumbo Habba", "utsava"), ("Dhanvantri Trayodashi", "utsava")],
-    (7, 29): [
-        ("Naraka Chaturdashi", "utsava"),
-        ("Mahaabhishekam to Sri Varasiddhi Vinaayaka Swami", "utsava"),
-    ],
-    (7, 30): [("Dhanalakshmi Pooja", "utsava"), ("Deepaavali Amavasye", "utsava")],
-    (8, 1): [("Bali Paadyami", "utsava")],
-    (8, 6): [("Skanda Shashti", "utsava")],
-    (8, 12): [("Utthaana Dvaadashi", "utsava")],
-    (9, 6): [("Kumaara Shashti", "utsava")],
-    (9, 13): [("Sri Hanumadvrata", "utsava")],
-    (10, 20): [("Sri Thyagaraja Aaraadhana", "utsava")],
-    (11, 5): [("Sri Panchami", "utsava"), ("Pratisthaapana Varshikotsava", "utsava")],
-    (11, 7): [("Ratha Saptami", "utsava")],
-    (12, 30): [("Yugaadi Amavasye", "utsava")],
-}
+# Specifications for Nija Lunar-Month Tithi festivals:
+# (lunar_month 1..12, tithi_30 1..30, name, category, kala, preference)
+#
+# Kalas follow Dharma Sindhu / Nirnaya Sindhu 5-part day & 15-muhurta night division:
+# - arunodaya : ~4 ghatikas (4/30 of daytime) immediately before sunrise
+# - udaya     : sunrise instant
+# - purvahna  : first 2/5 of daytime (Pratah + Sangava)
+# - madhyahna : 3rd fifth of daytime (midday)
+# - aparahna  : 4th fifth of daytime (afternoon)
+# - pradosha  : first 2 night muhurtas (2/15 of night) immediately after sunset
+# - nishitha  : 8th night muhurta centered around solar midnight
+_TITHI_FESTIVAL_SPECS: list[tuple[int, int, str, str, str, str]] = [
+    (1, 1, "Chandramaana Yugadi", "utsava", "udaya", "udaya"),
+    (1, 9, "Chandramana Sri Rama Navami", "utsava", "madhyahna", "madhyahna_prefer_full_second"),
+    (1, 15, "Sri Hanumajjayanti", "utsava", "udaya", "udaya"),
+    (2, 3, "Akshaya Trutiya", "utsava", "purvahna", "purvahna_udaya"),
+    (2, 5, "Sri Shankara Jayanti", "utsava", "madhyahna", "madhyahna_prefer_full_second"),
+    (2, 14, "Sri Narasimha Jayanti", "utsava", "pradosha", "prefer_first"),
+    (2, 30, "Shanishvara Jayanti", "utsava", "aparahna", "prefer_first"),
+    (4, 11, "Prathama Ekadashi", "utsava", "udaya", "udaya_strict_vishnu"),
+    (4, 15, "Guru Purnima", "utsava", "madhyahna", "madhyahna_prefer_full_second"),
+    (5, 5, "Naagara Panchami", "utsava", "purvahna", "purvahna_udaya"),
+    (5, 15, "Yajurveda Upaakarma", "utsava", "purvahna", "purvahna_udaya"),
+    (5, 23, "Sri Krishna Janmashtami", "utsava", "nishitha", "prefer_first"),
+    (6, 3, "Sri Svarna Gouri Vrata", "utsava", "purvahna", "udaya"),
+    (6, 4, "Sri Varasiddhi Vinaayaka Vrata", "utsava", "madhyahna", "madhyahna_prefer_full_second"),
+    (6, 5, "Rishi Panchami", "utsava", "madhyahna", "madhyahna_prefer_full_second"),
+    (6, 12, "Vaamana Jayanti", "utsava", "madhyahna", "madhyahna_prefer_full_second"),
+    (6, 14, "Ananta Chaturdashi", "utsava", "madhyahna", "madhyahna_prefer_full_second"),
+    (6, 16, "Mahaalaya Paksha Aarambha", "utsava", "aparahna", "prefer_first"),
+    (6, 30, "Mahaalaya Amavasya", "utsava", "aparahna", "prefer_first"),
+    (7, 8, "Durga Ashtami", "utsava", "purvahna", "purvahna_udaya"),
+    (7, 9, "Mahaa Navami", "utsava", "purvahna", "purvahna_udaya"),
+    (7, 9, "Ayudha Pooje", "utsava", "purvahna", "purvahna_udaya"),
+    (7, 10, "Vijaya Dashami", "utsava", "aparahna", "aparahna_para"),
+    (7, 10, "Vijaya Dashami Utsavam", "utsava", "aparahna", "aparahna_para"),
+    (7, 28, "Dhanvantri Trayodashi", "utsava", "pradosha", "prefer_first"),
+    (7, 29, "Naraka Chaturdashi", "utsava", "arunodaya", "prefer_first"),
+    (7, 29, "Mahaabhishekam to Sri Varasiddhi Vinaayaka Swami", "utsava", "arunodaya", "prefer_first"),
+    (7, 30, "Dhanalakshmi Pooja", "utsava", "pradosha", "prefer_first"),
+    (7, 30, "Deepaavali Amavasye", "utsava", "pradosha", "prefer_first"),
+    (8, 1, "Bali Paadyami", "utsava", "udaya", "udaya"),
+    (8, 6, "Skanda Shashti", "utsava", "madhyahna", "madhyahna_prefer_full_second"),
+    (8, 12, "Utthaana Dvaadashi", "utsava", "pradosha", "prefer_first"),
+    (9, 6, "Kumaara Shashti", "utsava", "madhyahna", "madhyahna_prefer_full_second"),
+    (9, 13, "Sri Hanumadvrata", "utsava", "purvahna", "purvahna_udaya"),
+    (10, 20, "Sri Thyagaraja Aaraadhana", "utsava", "purvahna", "purvahna_udaya"),
+    (11, 5, "Sri Panchami", "utsava", "purvahna", "purvahna_udaya"),
+    (11, 5, "Pratisthaapana Varshikotsava", "utsava", "purvahna", "purvahna_udaya"),
+    (11, 7, "Ratha Saptami", "utsava", "arunodaya", "prefer_first"),
+    (12, 30, "Yugaadi Amavasye", "utsava", "aparahna", "prefer_first"),
+]
 
 
-def _nishitha_tithi_30(day: DayPanchanga, next_day: DayPanchanga | None) -> int:
-    """Return the Tithi (1..30) prevailing around Midnight (Nishitha Kaala)."""
-    mid_jd = day.sunrise_jd + 0.75
-    if day.sunset_tithi_start_jd <= mid_jd < day.sunset_tithi_end_jd:
-        return day.sunset_tithi_30
-    if next_day is not None and next_day.tithi_start_jd <= mid_jd < next_day.tithi_end_jd:
-        return next_day.tithi_30
-    return day.sunset_tithi_30
+@dataclass(slots=True)
+class _CandidateDay:
+    gd: date
+    day: DayPanchanga
+    ov: float
+    is_full: bool
+    covers_sunrise: bool
 
 
-def _nishitha_lunar_month(day: DayPanchanga, next_day: DayPanchanga | None) -> tuple[int, bool]:
-    mid_jd = day.sunrise_jd + 0.75
-    if day.sunset_tithi_start_jd <= mid_jd < day.sunset_tithi_end_jd:
-        return day.sunset_lunar_month, day.sunset_is_adhika
-    if next_day is not None:
-        return next_day.lunar_month, next_day.is_adhika_month
-    return day.sunset_lunar_month, day.sunset_is_adhika
+def _kala_window(day: DayPanchanga, next_day: DayPanchanga | None, kala: str) -> tuple[float, float]:
+    """Return (start_jd, end_jd) of the Dharma/Nirnaya Sindhu Kala on `day`."""
+    sr = day.sunrise_jd
+    ss = day.sunset_jd
+    next_sr = next_day.sunrise_jd if next_day is not None else sr + 1.0
+    day_len = ss - sr
+    night_len = next_sr - ss
+
+    if kala == "arunodaya":
+        return (sr - 4.0 * day_len / 30.0, sr)
+    if kala == "udaya":
+        return (sr, sr + 1e-5)
+    if kala == "purvahna":
+        return (sr, sr + 0.4 * day_len)
+    if kala == "madhyahna":
+        return (sr + 0.4 * day_len, sr + 0.6 * day_len)
+    if kala == "aparahna":
+        return (sr + 0.6 * day_len, sr + 0.8 * day_len)
+    if kala == "sayahna":
+        return (sr + 0.8 * day_len, ss)
+    if kala == "pradosha":
+        return (ss, ss + 2.0 * night_len / 15.0)
+    if kala == "nishitha":
+        return (ss + 7.0 * night_len / 15.0, ss + 8.0 * night_len / 15.0)
+    raise ValueError(f"Unknown kala: {kala}")
+
+
+def _add_unique_interval(intervals: list[tuple[float, float]], start_jd: float, end_jd: float) -> None:
+    if end_jd <= start_jd:
+        return
+    for ex_s, _ in intervals:
+        if abs(start_jd - ex_s) < 1e-3:
+            return
+    intervals.append((start_jd, end_jd))
+
+
+def _collect_tithi_intervals(
+    sorted_dates: list[date],
+    window_map: dict[date, DayPanchanga],
+    target_lm: int | None,
+    target_tithi: int,
+    allow_adhika: bool = False,
+) -> list[tuple[float, float, int, bool]]:
+    """Collect distinct (start_jd, end_jd, lunar_month, is_adhika) intervals for a Tithi."""
+    raw: list[tuple[float, float]] = []
+    meta: list[tuple[float, float, int, bool]] = []
+
+    def _push(s: float, e: float, lm: int, is_adh: bool) -> None:
+        before = len(raw)
+        _add_unique_interval(raw, s, e)
+        if len(raw) > before:
+            meta.append((s, e, lm, is_adh))
+
+    prev_t = 30 if target_tithi == 1 else target_tithi - 1
+    next_t = 1 if target_tithi == 30 else target_tithi + 1
+
+    for i, gd in enumerate(sorted_dates):
+        d = window_map[gd]
+        next_d = window_map[sorted_dates[i + 1]] if i + 1 < len(sorted_dates) else None
+
+        if (allow_adhika or not d.is_adhika_month) and (target_lm is None or d.lunar_month == target_lm):
+            if d.tithi_30 == target_tithi:
+                _push(d.tithi_start_jd, d.tithi_end_jd, d.lunar_month, d.is_adhika_month)
+            elif d.tithi_30 == prev_t:
+                if (
+                    d.sunset_tithi_30 == next_t
+                    and (target_lm is None or d.sunset_lunar_month == target_lm or target_tithi == 1)
+                ):
+                    _push(
+                        d.tithi_end_jd,
+                        d.sunset_tithi_start_jd,
+                        d.sunset_lunar_month if target_tithi == 1 else d.lunar_month,
+                        d.is_adhika_month,
+                    )
+                elif (
+                    d.sunset_tithi_30 == prev_t
+                    and next_d is not None
+                    and next_d.tithi_30 == next_t
+                    and (target_lm is None or next_d.lunar_month == target_lm or target_tithi != 1)
+                ):
+                    _push(
+                        d.sunset_tithi_end_jd,
+                        next_d.tithi_start_jd,
+                        next_d.lunar_month if target_tithi == 1 else d.lunar_month,
+                        d.is_adhika_month,
+                    )
+
+        if (allow_adhika or not d.sunset_is_adhika) and (
+            target_lm is None or d.sunset_lunar_month == target_lm
+        ):
+            if d.sunset_tithi_30 == target_tithi:
+                _push(
+                    d.sunset_tithi_start_jd,
+                    d.sunset_tithi_end_jd,
+                    d.sunset_lunar_month,
+                    d.sunset_is_adhika,
+                )
+
+    return meta
+
+
+def _collect_nakshatra_intervals(
+    sorted_dates: list[date],
+    window_map: dict[date, DayPanchanga],
+    target_lm: int,
+    target_nak: int,
+    paksha_filter: str = "any",  # "any" | "shukla" | "krishna" | "ashtami"
+) -> list[tuple[float, float]]:
+    """Collect (start_jd, end_jd) intervals of `target_nak` in Nija `target_lm`."""
+    raw: list[tuple[float, float]] = []
+    prev_nak = 27 if target_nak == 1 else target_nak - 1
+    next_nak = 1 if target_nak == 27 else target_nak + 1
+
+    def _matches_tithi(d: DayPanchanga) -> bool:
+        if paksha_filter == "shukla":
+            return d.tithi_30 <= 15
+        if paksha_filter == "krishna":
+            return d.tithi_30 >= 16
+        if paksha_filter == "ashtami":
+            return d.tithi_30 in (22, 23, 24)
+        return True
+
+    for i, gd in enumerate(sorted_dates):
+        d = window_map[gd]
+        if d.is_adhika_month or d.lunar_month != target_lm or not _matches_tithi(d):
+            continue
+        next_d = window_map[sorted_dates[i + 1]] if i + 1 < len(sorted_dates) else None
+        if d.nakshatra == target_nak:
+            _add_unique_interval(raw, d.nakshatra_start_jd, d.nakshatra_end_jd)
+        elif (
+            d.nakshatra == prev_nak
+            and next_d is not None
+            and not next_d.is_adhika_month
+            and next_d.lunar_month == target_lm
+            and next_d.nakshatra == next_nak
+        ):
+            _add_unique_interval(raw, d.nakshatra_end_jd, next_d.nakshatra_start_jd)
+
+    return raw
+
+
+def _pick_day_for_interval(
+    sorted_dates: list[date],
+    window_map: dict[date, DayPanchanga],
+    t_start: float,
+    t_end: float,
+    kala: str,
+    preference: str,
+) -> date | None:
+    """Select the single civil date for an astronomical [t_start, t_end] interval
+    following Dharma Sindhu & Nirnaya Sindhu rules."""
+    cands: list[_CandidateDay] = []
+    for i, gd in enumerate(sorted_dates):
+        d = window_map[gd]
+        next_d = window_map[sorted_dates[i + 1]] if i + 1 < len(sorted_dates) else None
+        next_sr = next_d.sunrise_jd if next_d is not None else d.sunrise_jd + 1.0
+        # Include Arunodaya pre-dawn check if kala == "arunodaya"
+        w_start, w_end = _kala_window(d, next_d, kala)
+        eff_start = min(d.sunrise_jd, w_start)
+        eff_end = max(next_sr, w_end)
+        if eff_start < t_end and eff_end > t_start:
+            w_len = w_end - w_start
+            ov = max(0.0, min(t_end, w_end) - max(t_start, w_start))
+            is_full = (ov >= w_len - 1e-6) if w_len > 0.0 else (ov > 0.0)
+            covers_sunrise = t_start <= d.sunrise_jd < t_end
+            cands.append(_CandidateDay(gd, d, ov, is_full, covers_sunrise))
+
+    if not cands:
+        return None
+
+    hits = [c for c in cands if c.ov > 0.0]
+    udaya_hits = [c for c in cands if c.covers_sunrise]
+
+    if preference == "udaya":
+        return udaya_hits[0].gd if udaya_hits else cands[0].gd
+
+    if preference == "udaya_strict_vishnu":
+        if len(udaya_hits) >= 2:
+            # Second sunrise avoids Dashami vedha at Arunodaya
+            return udaya_hits[1].gd
+        if len(udaya_hits) == 1:
+            return udaya_hits[0].gd
+        # Kshaya Ekadashi -> observe on succeeding Dvadashi day
+        return cands[-1].gd
+
+    if preference == "purvahna_udaya":
+        if len(hits) >= 2:
+            d1, d2 = hits[0], hits[1]
+            if not d1.covers_sunrise and d2.covers_sunrise:
+                return d2.gd
+            return d1.gd
+        if len(hits) == 1:
+            return hits[0].gd
+        return udaya_hits[0].gd if udaya_hits else cands[0].gd
+
+    if preference == "madhyahna_prefer_full_second":
+        if len(hits) == 1:
+            return hits[0].gd
+        if len(hits) >= 2:
+            d1, d2 = hits[0], hits[1]
+            if d1.is_full and d2.is_full:
+                return d1.gd
+            if d2.is_full and not d1.is_full:
+                return d2.gd
+            if d1.is_full and not d2.is_full:
+                return d1.gd
+            return d2.gd if d2.ov > d1.ov + 1e-6 else d1.gd
+        return udaya_hits[0].gd if udaya_hits else cands[0].gd
+
+    if preference == "aparahna_para":
+        if len(hits) == 1:
+            return hits[0].gd
+        if len(hits) >= 2:
+            return hits[1].gd
+        return udaya_hits[-1].gd if udaya_hits else cands[-1].gd
+
+    # Default ("prefer_first" — Pradosha, Arunodaya, Aparahna, Nishitha):
+    if len(hits) == 1:
+        return hits[0].gd
+    if len(hits) >= 2:
+        d1, d2 = hits[0], hits[1]
+        if not d1.is_full and d2.is_full:
+            return d2.gd
+        return d1.gd
+    return udaya_hits[0].gd if udaya_hits else cands[0].gd
 
 
 def _add_badge(
@@ -88,7 +319,8 @@ def _add_badge(
 def get_month_observances(
     year: int, month: int, loc: TempleLocation, lang: str = "en"
 ) -> dict[str, Any]:
-    """Compute all temple poojas, vratas, festivals, and sankramanas for (year, month)."""
+    """Compute all temple poojas, vratas, festivals, and sankramanas for (year, month)
+    applying Dharma Sindhu & Nirnaya Sindhu traditions across the 3-month window."""
     prev_y, prev_m = (year - 1, 12) if month == 1 else (year, month - 1)
     next_y, next_m = (year + 1, 1) if month == 12 else (year, month + 1)
 
@@ -100,6 +332,7 @@ def get_month_observances(
     for d in prev_days + month_days + next_days:
         window_map[d.gregorian_date] = d
     sorted_dates = sorted(window_map)
+    target_dates = {d.gregorian_date for d in month_days}
 
     day_badges: dict[str, list[dict[str, str]]] = {}
 
@@ -188,42 +421,107 @@ def get_month_observances(
             "doubt_reason": occ.doubt_reason,
         })
 
-    # 2. Precompute Nija Shravana Purnima date(s) in window to detect Varamahalakshmi Vrata
-    #    (Friday in Nija Shravana Shukla Paksha immediately preceding Shravana Purnima)
-    shravana_purnima_dates: list[date] = []
-    for i, gd in enumerate(sorted_dates):
-        d = window_map[gd]
-        if not d.is_adhika_month and d.lunar_month == 5 and d.tithi_30 == 15:
-            shravana_purnima_dates.append(gd)
-        elif (
-            not d.is_adhika_month
-            and d.lunar_month == 5
-            and d.tithi_30 == 14
-            and i + 1 < len(sorted_dates)
-            and window_map[sorted_dates[i + 1]].tithi_30 == 16
-        ):
-            shravana_purnima_dates.append(gd)
+    # 2. Dharma Sindhu & Nirnaya Sindhu Tithi festivals
+    resolved_dates: dict[tuple[int, int, str], list[date]] = {}
+    for lm, t30, name, cat, kala, pref in _TITHI_FESTIVAL_SPECS:
+        dates_for_spec: list[date] = []
+        for s_jd, e_jd, _, _ in _collect_tithi_intervals(sorted_dates, window_map, lm, t30):
+            picked = _pick_day_for_interval(sorted_dates, window_map, s_jd, e_jd, kala, pref)
+            if picked is not None:
+                dates_for_spec.append(picked)
+                if picked in target_dates:
+                    _add_badge(day_badges, picked.strftime("%Y-%m-%d"), name, cat)
+        resolved_dates[(lm, t30, name)] = dates_for_spec
 
-    varamahalakshmi_dates: set[date] = set()
-    for p_date in shravana_purnima_dates:
-        # Walk backwards 0..6 days to find the Friday on or just before Shravana Purnima
+    # Neeru Tumbo Habba: eve of Naraka Chaturdashi Abhyanga Snana
+    for naraka_d in resolved_dates.get((7, 29, "Naraka Chaturdashi"), []):
+        eve = naraka_d - timedelta(days=1)
+        if eve in target_dates:
+            _add_badge(day_badges, eve.strftime("%Y-%m-%d"), "Neeru Tumbo Habba", "utsava")
+
+    # Varamahalakshmi Vrata: Friday on or immediately before Nija Shravana Purnima
+    for s_jd, e_jd, _, _ in _collect_tithi_intervals(sorted_dates, window_map, 5, 15):
+        shravana_purnima = _pick_day_for_interval(
+            sorted_dates, window_map, s_jd, e_jd, "pradosha", "prefer_first"
+        )
+        if shravana_purnima is None:
+            continue
         for offset in range(7):
-            cand = p_date - timedelta(days=offset)
+            cand = shravana_purnima - timedelta(days=offset)
             cd = window_map.get(cand)
             if cd and cd.weekday == 4 and not cd.is_adhika_month and cd.lunar_month == 5 and cd.tithi_30 <= 15:
-                varamahalakshmi_dates.add(cand)
+                if cand in target_dates:
+                    _add_badge(day_badges, cand.strftime("%Y-%m-%d"), "Varamahalakshmi Vrata", "utsava")
                 break
 
-    # 3. Walk every day of target (year, month) for all Solar, Lunar, Weekday, and Span observances
+    # Vaikuntha Ekadashi: Shukla Ekadashi falling inside Dhanurmaasa (solar_month == 9)
+    for lm_i in range(1, 13):
+        for s_jd, e_jd, _, _ in _collect_tithi_intervals(sorted_dates, window_map, lm_i, 11):
+            ek_d = _pick_day_for_interval(
+                sorted_dates, window_map, s_jd, e_jd, "udaya", "udaya_strict_vishnu"
+            )
+            if ek_d is not None and ek_d in target_dates and window_map[ek_d].solar_month == 9:
+                _add_badge(day_badges, ek_d.strftime("%Y-%m-%d"), "Vaikuntha Ekaadashi", "utsava")
+
+    # Multi-day spans anchored to Dharma/Nirnaya Sindhu start & end dates
+    vinayaka_dates = resolved_dates.get((6, 4, "Sri Varasiddhi Vinaayaka Vrata"), [])
+    ananta_dates = resolved_dates.get((6, 14, "Ananta Chaturdashi"), [])
+    for vd in vinayaka_dates:
+        matching_ananta = [ad for ad in ananta_dates if 7 <= (ad - vd).days <= 14]
+        end_d = min(matching_ananta) if matching_ananta else (vd + timedelta(days=10))
+        cur = vd
+        while cur <= end_d:
+            if cur in target_dates:
+                _add_badge(day_badges, cur.strftime("%Y-%m-%d"), "Sri Ganeshotsavam", "span")
+            cur += timedelta(days=1)
+
+    prathama_dates: list[date] = []
+    for s_jd, e_jd, _, _ in _collect_tithi_intervals(sorted_dates, window_map, 7, 1):
+        p1 = _pick_day_for_interval(sorted_dates, window_map, s_jd, e_jd, "udaya", "udaya")
+        if p1 is not None:
+            prathama_dates.append(p1)
+    navami_dates = resolved_dates.get((7, 9, "Mahaa Navami"), [])
+    for p1 in prathama_dates:
+        matching_nav = [nd for nd in navami_dates if 7 <= (nd - p1).days <= 11]
+        end_n = min(matching_nav) if matching_nav else (p1 + timedelta(days=8))
+        cur = p1
+        while cur <= end_n:
+            if cur in target_dates:
+                _add_badge(day_badges, cur.strftime("%Y-%m-%d"), "Sharannavaraatri Utsavam", "span")
+            cur += timedelta(days=1)
+
+    # 3. Nakshatra-based Dharma Sindhu / Nirnaya Sindhu observances
+    nak_specs: list[tuple[int, int, str, str, str, str]] = [
+        (1, 6, "any", "Sri Ramanuja Jayanti", "purvahna", "purvahna_udaya"),
+        (4, 27, "krishna", "Chamundeshwari Janmotsava", "purvahna", "purvahna_udaya"),
+        (5, 22, "shukla", "Rig Upaakarma", "purvahna", "purvahna_udaya"),
+        (5, 4, "ashtami", "Sri Krishna Jayanti", "madhyahna", "madhyahna_prefer_full_second"),
+        (6, 13, "shukla", "Saamaveda Upaakarma", "purvahna", "purvahna_udaya"),
+        (7, 19, "shukla", "Sarasvati Pooje", "purvahna", "purvahna_udaya"),
+    ]
+    for lm, nak, p_filter, name, kala, pref in nak_specs:
+        for s_jd, e_jd in _collect_nakshatra_intervals(sorted_dates, window_map, lm, nak, p_filter):
+            picked = _pick_day_for_interval(sorted_dates, window_map, s_jd, e_jd, kala, pref)
+            if picked is not None and picked in target_dates:
+                _add_badge(day_badges, picked.strftime("%Y-%m-%d"), name, "utsava")
+
+    # 4. Mahaa Shivaraatri (Magha Krishna Chaturdashi at Nishitha) & All Maasa Shivaraatris
+    for s_jd, e_jd, s_lm, s_adh in _collect_tithi_intervals(
+        sorted_dates, window_map, None, 29, allow_adhika=True
+    ):
+        picked = _pick_day_for_interval(sorted_dates, window_map, s_jd, e_jd, "nishitha", "prefer_first")
+        if picked is not None and picked in target_dates:
+            label = "Mahaa Shivaraatri" if (not s_adh and s_lm == 11) else "Maasa Shivaraatri"
+            _add_badge(day_badges, picked.strftime("%Y-%m-%d"), label, "shivaratri")
+
+    # 5. Solar / Sankramana & Weekday Vrata observances across target month
     for idx_w, gd in enumerate(sorted_dates):
         if gd.year != year or gd.month != month:
             continue
         d = window_map[gd]
-        prev_d = window_map[sorted_dates[idx_w - 1]] if idx_w > 0 else None
         next_d = window_map[sorted_dates[idx_w + 1]] if idx_w + 1 < len(sorted_dates) else None
         ds = gd.strftime("%Y-%m-%d")
 
-        # --- Solar Observances & Sankramanas ---
         if d.solar_tedi == 1:
             sm_name = label_solar_month(d.solar_month, lang)
             _add_badge(day_badges, ds, f"{sm_name} Sankramana", "sankramana")
@@ -242,103 +540,20 @@ def get_month_observances(
                 _add_badge(day_badges, ds, "Dhanurmaasa Poojaa Samaapti", "utsava")
                 _add_badge(day_badges, ds, "Bhogi Habba", "utsava")
 
-        # Vaikuntha Ekadashi: Shukla Ekadashi falling during Dhanurmaasa (solar_month == 9)
-        if d.solar_month == 9 and (
-            d.tithi_30 == 11
-            or (d.tithi_30 == 10 and next_d is not None and next_d.tithi_30 == 12)
-        ):
-            _add_badge(day_badges, ds, "Vaikuntha Ekaadashi", "utsava")
-
-        # --- Nija Lunar Month Festivals ---
         if not d.is_adhika_month:
-            # Direct sunrise Tithi matches
-            for name, cat in _LUNAR_TITHI_FESTIVALS.get((d.lunar_month, d.tithi_30), []):
-                _add_badge(day_badges, ds, name, cat)
-
-            # Handle Kshaya Tithis (started after sunrise(d) and ended before sunrise(next_d))
-            if next_d is not None and not next_d.is_adhika_month:
-                next_expected = 1 if d.tithi_30 == 30 else d.tithi_30 + 1
-                if next_d.tithi_30 != d.tithi_30 and next_d.tithi_30 != next_expected:
-                    skipped_lm = next_d.lunar_month if next_expected == 1 else d.lunar_month
-                    for name, cat in _LUNAR_TITHI_FESTIVALS.get((skipped_lm, next_expected), []):
-                        _add_badge(day_badges, ds, name, cat)
-
-            # Deepavali / Dhanalakshmi Pooja also if Ashvayuja Amavasya prevails at Sunset
-            if not d.sunset_is_adhika and d.sunset_lunar_month == 7 and d.sunset_tithi_30 == 30:
-                _add_badge(day_badges, ds, "Dhanalakshmi Pooja", "utsava")
-                _add_badge(day_badges, ds, "Deepaavali Amavasye", "utsava")
-
-            # Sri Ramanuja Jayanti (Chaitra Ardra Nakshatra)
-            if d.lunar_month == 1 and d.nakshatra == 6:
-                _add_badge(day_badges, ds, "Sri Ramanuja Jayanti", "utsava")
-
-            # Chamundeshwari Janmotsava (Ashadha Krishna Paksha Revati Nakshatra)
-            if d.lunar_month == 4 and d.tithi_30 >= 16 and d.nakshatra == 27:
-                _add_badge(day_badges, ds, "Chamundeshwari Janmotsava", "utsava")
-
-            # Varamahalakshmi Vrata
-            if gd in varamahalakshmi_dates:
-                _add_badge(day_badges, ds, "Varamahalakshmi Vrata", "utsava")
-
-            # Shraavana Somavaara & Shraavana Shanivaara
             if d.lunar_month == 5:
                 if d.weekday == 0:
                     _add_badge(day_badges, ds, "Shraavana Somavaara", "weekday")
                 elif d.weekday == 5:
                     _add_badge(day_badges, ds, "Shraavana Shanivaara", "weekday")
-                # Rig Upaakarma (Shravana Shukla Shravana Nakshatra)
-                if d.tithi_30 <= 15 and d.nakshatra == 22:
-                    _add_badge(day_badges, ds, "Rig Upaakarma", "utsava")
 
-            # Sri Krishna Janmashtami (Shravana Krishna Ashtami at Nishitha/Midnight) &
-            # Sri Krishna Jayanti (Shravana Krishna Rohini Nakshatra around Ashtami)
-            nish_tithi = _nishitha_tithi_30(d, next_d)
-            nish_lm, nish_adh = _nishitha_lunar_month(d, next_d)
-            prev_nish_tithi = _nishitha_tithi_30(prev_d, d) if prev_d is not None else None
-            if (not nish_adh and nish_lm == 5 and nish_tithi == 23) or (
-                d.lunar_month == 5
-                and d.tithi_30 == 23
-                and d.sunset_tithi_30 == 23
-                and prev_nish_tithi != 23
-                and d.sunset_tithi_end_jd >= (d.sunrise_jd + 0.75) - 0.02
-            ):
-                _add_badge(day_badges, ds, "Sri Krishna Janmashtami", "utsava")
-            if d.lunar_month == 5 and d.tithi_30 in (22, 23, 24) and d.nakshatra == 4:
-                _add_badge(day_badges, ds, "Sri Krishna Jayanti", "utsava")
-
-            # Saamaveda Upaakarma (Bhadrapada Shukla Hasta Nakshatra)
-            if d.lunar_month == 6 and d.tithi_30 <= 15 and d.nakshatra == 13:
-                _add_badge(day_badges, ds, "Saamaveda Upaakarma", "utsava")
-
-            # Sri Ganeshotsavam (Bhadrapada Shukla Chaturthi 4 through Ananta Chaturdashi 14)
-            if d.lunar_month == 6 and 4 <= d.tithi_30 <= 14:
-                _add_badge(day_badges, ds, "Sri Ganeshotsavam", "span")
-
-            # Sharannavaraatri Utsavam (Ashvayuja Shukla Prathama 1 through Mahaa Navami 9)
-            if d.lunar_month == 7 and 1 <= d.tithi_30 <= 9:
-                _add_badge(day_badges, ds, "Sharannavaraatri Utsavam", "span")
-
-            # Sarasvati Pooje (Ashvayuja Shukla Moola Nakshatra)
-            if d.lunar_month == 7 and d.tithi_30 <= 10 and d.nakshatra == 19:
-                _add_badge(day_badges, ds, "Sarasvati Pooje", "utsava")
-
-            # Kaartika Somavaara & Kone Kaartika Somavaara (last Monday of Kartika Maasa)
             if d.lunar_month == 8 and d.weekday == 0:
                 _add_badge(day_badges, ds, "Kaartika Somavaara", "weekday")
                 next_mon = window_map.get(gd + timedelta(days=7))
                 if next_mon is None or next_mon.lunar_month != 8 or next_mon.is_adhika_month:
                     _add_badge(day_badges, ds, "Kone Kaartika Somavaara", "utsava")
 
-        # --- Mahaa Shivaraatri (Magha Krishna Chaturdashi at Nishitha) & All Maasa Shivaraatris ---
-        nish_t30 = _nishitha_tithi_30(d, next_d)
-        nish_lm2, nish_adh2 = _nishitha_lunar_month(d, next_d)
-        if nish_t30 == 29:
-            if not nish_adh2 and nish_lm2 == 11:
-                _add_badge(day_badges, ds, "Mahaa Shivaraatri", "shivaratri")
-            else:
-                _add_badge(day_badges, ds, "Maasa Shivaraatri", "shivaratri")
-
-    # Build chronological highlights summary (grouping continuous spans like Dhanurmaasa / Ganeshotsavam / Sharannavaraatri)
+    # 6. Build chronological highlights summary (grouping continuous spans)
     span_names = {"Dhanurmaasa", "Sri Ganeshotsavam", "Sharannavaraatri Utsavam"}
     span_ranges: dict[str, list[str]] = {}
     point_events: list[dict[str, Any]] = []
