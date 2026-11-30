@@ -19,12 +19,14 @@ import swisseph as swe
 
 from app.i18n import (
     label_gregorian_month,
+    label_karana,
     label_lunar_month,
     label_nakshatra,
     label_paksha,
     label_solar_month,
     label_tithi,
     label_weekday,
+    label_yoga,
 )
 
 AYANAMSA_MAP = {
@@ -213,6 +215,45 @@ def _find_nakshatra_bounds(jd: float, nakshatra: int, known_start: float | None 
     n_start = known_start if known_start is not None else _find_crossing_newton(_moon_lon_and_speed, jd, start_deg)
     n_end = _find_crossing_newton(_moon_lon_and_speed, jd, end_deg)
     return n_start, n_end
+
+
+def _yoga_angle_and_speed(jd: float) -> tuple[float, float]:
+    m_lon, m_spd = _moon_lon_and_speed(jd)
+    s_lon, s_spd = _sun_lon_and_speed(jd)
+    return (m_lon + s_lon) % 360.0, m_spd + s_spd
+
+
+def _find_yoga_bounds(jd: float, yoga_num: int, known_start: float | None = None) -> tuple[float, float]:
+    """Find exact start and end Julian Days for the Nithya Yoga (1..27) around jd."""
+    span = 360.0 / 27.0
+    start_deg = ((yoga_num - 1) * span) % 360.0
+    end_deg = (yoga_num * span) % 360.0
+    y_start = known_start if known_start is not None else _find_crossing_newton(_yoga_angle_and_speed, jd, start_deg)
+    y_end = _find_crossing_newton(_yoga_angle_and_speed, jd, end_deg)
+    return y_start, y_end
+
+
+def _karana_id_from_60(k60: int) -> int:
+    """Map half-tithi index (0..59) to Karana ID (1..11)."""
+    k60_mod = k60 % 60
+    if k60_mod == 0:
+        return 11  # Kimstughna
+    if k60_mod <= 56:
+        return ((k60_mod - 1) % 7) + 1
+    if k60_mod == 57:
+        return 8  # Shakuni
+    if k60_mod == 58:
+        return 9  # Chatushpada
+    return 10  # Nagava
+
+
+def _find_karana_bounds(jd: float, k60: int, known_start: float | None = None) -> tuple[float, float]:
+    """Find exact start and end Julian Days for the half-tithi Karana around jd."""
+    start_deg = (k60 * 6.0) % 360.0
+    end_deg = ((k60 + 1) * 6.0) % 360.0
+    k_start = known_start if known_start is not None else _find_crossing_newton(_tithi_angle_and_speed, jd, start_deg)
+    k_end = _find_crossing_newton(_tithi_angle_and_speed, jd, end_deg)
+    return k_start, k_end
 
 
 def _calc_sunrise_sunset_moonrise(
@@ -1366,11 +1407,23 @@ def get_month_temple_festivals(
     sankashtas = []
     for occ in sankashta_occs:
         d = day_map.get(occ.date_str or "")
+        if d is not None:
+            mr_lm = (
+                d.moonrise_lunar_month
+                if d.moonrise_lunar_month is not None
+                else d.lunar_month
+            )
+            s_weekday = label_weekday(d.weekday, lang)
+            s_moonrise = d.moonrise_ist or ""
+        else:
+            mr_lm = 1
+            s_weekday = ""
+            s_moonrise = ""
         sankashtas.append({
             "date_str": occ.date_str,
-            "weekday": label_weekday(d.weekday, lang) if d else "",
-            "lunar_month": label_lunar_month(d.moonrise_lunar_month or (d.lunar_month if d else 1), lang),
-            "moonrise_ist": d.moonrise_ist if d else "",
+            "weekday": s_weekday,
+            "lunar_month": label_lunar_month(mr_lm, lang),
+            "moonrise_ist": s_moonrise,
             "has_doubt": occ.has_doubt,
             "doubt_reason": occ.doubt_reason,
         })
@@ -1696,3 +1749,137 @@ def resolve_rule_for_month(
         )
 
     return []
+
+
+# 8-segment daytime Kaala tables (weekday: 0=Mon .. 6=Sun)
+_RAHU_SEG = {0: 2, 1: 7, 2: 5, 3: 6, 4: 4, 5: 3, 6: 8}
+_YAMAGANDA_SEG = {0: 4, 1: 3, 2: 2, 3: 1, 4: 7, 5: 6, 6: 5}
+_GULIKA_SEG = {0: 6, 1: 5, 2: 4, 3: 3, 4: 2, 5: 1, 6: 7}
+
+# 15-muhurta daytime Durmuhurtha table (inclusive 1-based Muhurta indices from Sunrise)
+_DURMUHURTHA_SLOTS: dict[int, list[tuple[int, int]]] = {
+    0: [(9, 9), (12, 12)],  # Monday
+    1: [(4, 4)],            # Tuesday
+    2: [(8, 8)],            # Wednesday
+    3: [(6, 6), (12, 12)],  # Thursday
+    4: [(4, 4), (12, 12)],  # Friday
+    5: [(1, 2)],            # Saturday (1st & 2nd)
+    6: [(14, 14)],          # Sunday
+}
+
+
+def _fmt_rel_jd(jd: float, ref_date: date, tz: ZoneInfo) -> str:
+    dt = _jd_to_local_dt(jd, tz)
+    if dt.date() == ref_date:
+        return dt.strftime("%H:%M")
+    return dt.strftime("%d %b %H:%M")
+
+
+def get_day_details(d: date, loc: TempleLocation, lang: str = "en") -> dict[str, Any] | None:
+    """Compute Yoga, Karana, Rahu Kaala, Yamaganda, Gulika Kaala, Brahmi Muhurta,
+    Sumuhurtha, and Durmuhurtha (with start and end times) for a Gregorian date."""
+    _, month_days = get_month_days(d.year, d.month, loc)
+    day = next((x for x in month_days if x.gregorian_date == d), None)
+    if day is None:
+        return None
+
+    tz = ZoneInfo(loc.timezone)
+    sr = day.sunrise_jd
+    ss = day.sunset_jd
+    day_len = ss - sr
+    octant = day_len / 8.0
+    muhurta = day_len / 15.0
+    day_end_jd = _dt_to_jd(datetime(d.year, d.month, d.day, 23, 59, 59, tzinfo=tz))
+
+    def _seg_bounds(seg: int) -> dict[str, str]:
+        s_jd = sr + (seg - 1) * octant
+        e_jd = sr + seg * octant
+        return {"start": _fmt_rel_jd(s_jd, d, tz), "end": _fmt_rel_jd(e_jd, d, tz)}
+
+    with _SWE_LOCK:
+        _set_ayanamsa(loc.ayanamsa)
+
+        # Yogas overlapping daytime / civil date starting from Sunrise Yoga
+        yogas: list[dict[str, str]] = []
+        y_ang, _ = _yoga_angle_and_speed(sr)
+        y_idx = int(y_ang // (360.0 / 27.0)) + 1
+        y_start, y_end = _find_yoga_bounds(sr, y_idx)
+        yogas.append({
+            "name": label_yoga(y_idx, lang),
+            "start": _fmt_rel_jd(y_start, d, tz),
+            "end": _fmt_rel_jd(y_end, d, tz),
+        })
+        if y_end < day_end_jd:
+            next_y_idx = 1 if y_idx == 27 else y_idx + 1
+            _, ny_end = _find_yoga_bounds(y_end + 0.01, next_y_idx, known_start=y_end)
+            yogas.append({
+                "name": label_yoga(next_y_idx, lang),
+                "start": _fmt_rel_jd(y_end, d, tz),
+                "end": _fmt_rel_jd(ny_end, d, tz),
+            })
+
+        # Karanas starting from Sunrise through end of civil date
+        karanas: list[dict[str, str]] = []
+        k60 = int(_tithi_angle(sr) // 6.0) % 60
+        k_start, k_end = _find_karana_bounds(sr, k60)
+        karanas.append({
+            "name": label_karana(_karana_id_from_60(k60), lang),
+            "start": _fmt_rel_jd(k_start, d, tz),
+            "end": _fmt_rel_jd(k_end, d, tz),
+        })
+        cur_k60, cur_end = k60, k_end
+        while cur_end < day_end_jd and len(karanas) < 3:
+            cur_k60 = (cur_k60 + 1) % 60
+            _, nk_end = _find_karana_bounds(cur_end + 0.005, cur_k60, known_start=cur_end)
+            karanas.append({
+                "name": label_karana(_karana_id_from_60(cur_k60), lang),
+                "start": _fmt_rel_jd(cur_end, d, tz),
+                "end": _fmt_rel_jd(nk_end, d, tz),
+            })
+            cur_end = nk_end
+
+    # Rahu Kaala, Yamaganda, Gulika Kaala
+    rahu_kaala = _seg_bounds(_RAHU_SEG[day.weekday])
+    yamaganda = _seg_bounds(_YAMAGANDA_SEG[day.weekday])
+    gulika_kaala = _seg_bounds(_GULIKA_SEG[day.weekday])
+
+    # Brahmi Muhurta (96 min to 48 min before local sunrise)
+    brahmi_muhurta = {
+        "start": _fmt_rel_jd(sr - 96.0 / 1440.0, d, tz),
+        "end": _fmt_rel_jd(sr - 48.0 / 1440.0, d, tz),
+    }
+
+    # Sumuhurtha: Abhijit Muhurta (8th of 15 daytime muhurtas; on Wed Abhijit coincides
+    # with Durmuhurtha so Godhuli Muhurta around sunset is surfaced instead)
+    if day.weekday == 2:
+        sumuhurtha = {
+            "name": "Godhuli Muhurta (Wed Abhijit N/A)",
+            "start": _fmt_rel_jd(ss - 12.0 / 1440.0, d, tz),
+            "end": _fmt_rel_jd(ss + 12.0 / 1440.0, d, tz),
+        }
+    else:
+        sumuhurtha = {
+            "name": "Abhijit Muhurta",
+            "start": _fmt_rel_jd(sr + 7.0 * muhurta, d, tz),
+            "end": _fmt_rel_jd(sr + 8.0 * muhurta, d, tz),
+        }
+
+    # Durmuhurtha
+    durmuhurthas = [
+        {
+            "start": _fmt_rel_jd(sr + (m_start - 1) * muhurta, d, tz),
+            "end": _fmt_rel_jd(sr + m_end * muhurta, d, tz),
+        }
+        for m_start, m_end in _DURMUHURTHA_SLOTS[day.weekday]
+    ]
+
+    return {
+        "yogas": yogas,
+        "karanas": karanas,
+        "rahu_kaala": rahu_kaala,
+        "yamaganda": yamaganda,
+        "gulika_kaala": gulika_kaala,
+        "brahmi_muhurta": brahmi_muhurta,
+        "sumuhurtha": sumuhurtha,
+        "durmuhurthas": durmuhurthas,
+    }

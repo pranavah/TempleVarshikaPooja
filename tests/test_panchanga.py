@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import date
 import re
 
 from app.panchanga import (
     TempleLocation,
+    get_day_details,
     get_month_days,
     resolve_rule_for_month,
 )
@@ -439,3 +441,28 @@ def test_nth_weekday_of_lunar_solar_and_every_month() -> None:
         LOC,
     )
     assert [m.date_str for m in every_lunar_mon1] == ["2026-11-16"]
+
+
+def test_day_details_yoga_karana_kaala_and_muhurtas() -> None:
+    # 2026-11-30 is Monday (Mysuru)
+    mon = get_day_details(date(2026, 11, 30), LOC, lang="en")
+    assert mon is not None
+    assert len(mon["yogas"]) >= 1
+    assert mon["yogas"][0]["name"] == "Indra"
+    assert mon["yogas"][0]["start"] and mon["yogas"][0]["end"]
+    assert [k["name"] for k in mon["karanas"]] == ["Vishti (Bhadra)", "Bava"]
+    assert mon["rahu_kaala"] == {"start": "07:56", "end": "09:21"}
+    assert mon["yamaganda"] == {"start": "10:46", "end": "12:11"}
+    assert mon["gulika_kaala"] == {"start": "13:37", "end": "15:02"}
+    assert mon["brahmi_muhurta"] == {"start": "04:55", "end": "05:43"}
+    assert mon["sumuhurtha"] == {"name": "Abhijit Muhurta", "start": "11:49", "end": "12:34"}
+    assert mon["durmuhurthas"] == [
+        {"start": "12:34", "end": "13:20"},
+        {"start": "14:50", "end": "15:36"},
+    ]
+
+    # 2026-12-02 is Wednesday: Abhijit is excluded so Godhuli Muhurta is surfaced
+    wed = get_day_details(date(2026, 12, 2), LOC, lang="en")
+    assert wed is not None
+    assert "Godhuli Muhurta" in wed["sumuhurtha"]["name"]
+    assert len(wed["durmuhurthas"]) == 1

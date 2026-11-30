@@ -132,6 +132,52 @@ NAKSHATRAS = {
     27: {"en": "Revati", "kn": "เรವತಿ".replace("เร", "ರೇ"), "sa": "रेवती"},
 }
 
+# 1-indexed (1..27) Nithya Yogas
+YOGAS = {
+    1: {"en": "Vishkambha", "kn": "ವಿಷ್ಕಂಭ", "sa": "विष्कम्भ"},
+    2: {"en": "Priti", "kn": "ಪ್ರೀತಿ", "sa": "प्रीति"},
+    3: {"en": "Ayushman", "kn": "ಆಯುಷ್ಮಾನ್", "sa": "आयुष्मान्"},
+    4: {"en": "Saubhagya", "kn": "ಸೌಭಾಗ್ಯ", "sa": "सौभाग्य"},
+    5: {"en": "Shobhana", "kn": "ಶೋಭನ", "sa": "शोभन"},
+    6: {"en": "Atiganda", "kn": "ಅತಿಗಂಡ", "sa": "अतिगण्ड"},
+    7: {"en": "Sukarma", "kn": "ಸುಕರ್ಮ", "sa": "सुकर्म"},
+    8: {"en": "Dhriti", "kn": "ಧೃತಿ", "sa": "धृति"},
+    9: {"en": "Shoola", "kn": "ಶೂಲ", "sa": "शूल"},
+    10: {"en": "Ganda", "kn": "ಗಂಡ", "sa": "गण्ड"},
+    11: {"en": "Vriddhi", "kn": "ವೃದ್ಧಿ", "sa": "वृद्धि"},
+    12: {"en": "Dhruva", "kn": "ಧ್ರುವ", "sa": "ध्रुव"},
+    13: {"en": "Vyaghata", "kn": "ವ್ಯಾಘಾತ", "sa": "व्याघात"},
+    14: {"en": "Harshana", "kn": "ಹರ್ಷಣ", "sa": "हर्षण"},
+    15: {"en": "Vajra", "kn": "ವಜ್ರ", "sa": "वज्र"},
+    16: {"en": "Siddhi", "kn": "ಸಿದ್ಧಿ", "sa": "सिद्धि"},
+    17: {"en": "Vyatipata", "kn": "ವ್ಯತೀಪಾತ", "sa": "व्यतीपात"},
+    18: {"en": "Variyan", "kn": "ವರೀಯಾನ್", "sa": "वरीयान्"},
+    19: {"en": "Parigha", "kn": "ಪರಿಘ", "sa": "परिघ"},
+    20: {"en": "Shiva", "kn": "ಶಿವ", "sa": "शिव"},
+    21: {"en": "Siddha", "kn": "ಸಿದ್ಧ", "sa": "सिद्ध"},
+    22: {"en": "Sadhya", "kn": "ಸಾಧ್ಯ", "sa": "साध्य"},
+    23: {"en": "Shubha", "kn": "ಶುಭ", "sa": "शुभ"},
+    24: {"en": "Shukla", "kn": "ಶುಕ್ಲ", "sa": "शुक्ल"},
+    25: {"en": "Brahma", "kn": "ಬ್ರಹ್ಮ", "sa": "ब्रह्म"},
+    26: {"en": "Indra", "kn": "ಇಂದ್ರ", "sa": "इन्द्र"},
+    27: {"en": "Vaidhriti", "kn": "ವೈಧೃತಿ", "sa": "वैधृति"},
+}
+
+# 1-indexed (1..11) Karanas (7 movable + 4 fixed)
+KARANAS = {
+    1: {"en": "Bava", "kn": "ಬವ", "sa": "बव"},
+    2: {"en": "Balava", "kn": "ಬಾಲವ", "sa": "बालव"},
+    3: {"en": "Kaulava", "kn": "ಕೌಲವ", "sa": "कौलव"},
+    4: {"en": "Taitila", "kn": "ತೈತಿಲ", "sa": "तैतिल"},
+    5: {"en": "Garaja", "kn": "ಗರಜ", "sa": "गरज"},
+    6: {"en": "Vanija", "kn": "ವಣಿಜ", "sa": "वणिज"},
+    7: {"en": "Vishti (Bhadra)", "kn": "ವಿಷ್ಟಿ (ಭದ್ರಾ)", "sa": "विष्टि (भद्रा)"},
+    8: {"en": "Shakuni", "kn": "ಶಕುನಿ", "sa": "शकुनि"},
+    9: {"en": "Chatushpada", "kn": "ಚತುಷ್ಪಾದ", "sa": "चतुष्पाद"},
+    10: {"en": "Nagava", "kn": "ನಾಗವ", "sa": "नागव"},
+    11: {"en": "Kimstughna", "kn": "ಕಿಂಸ್ತುಘ್ನ", "sa": "किंस्तुघ्न"},
+}
+
 # Python date.weekday(): 0=Monday .. 6=Sunday
 WEEKDAYS = {
     0: {"en": "Monday (Somavara)", "kn": "ಸೋಮವಾರ", "sa": "सोमवार"},
@@ -218,7 +264,7 @@ UI_STRINGS = {
         "nav_account": "Security & Account",
         "nav_login": "Admin Login",
         "nav_logout": "Logout",
-        "welcome_subtitle": "Ontikoppal Amavasyanta Panchanga, Solar & Gregorian Pooja Scheduler",
+        "welcome_subtitle": "Sri Ganesha Prasaada Siddhirastu",
         "devotee_name": "Devotee Name",
         "gotra": "Gotra",
         "janma_nakshatra": "Janma Nakshatra",
@@ -411,6 +457,16 @@ def label_tithi(paksha: str, tithi_num: int, lang: str = "en") -> str:
 def label_nakshatra(nak_num: int, lang: str = "en") -> str:
     lang = lang if lang in SUPPORTED_LANGUAGES else "en"
     return NAKSHATRAS.get(nak_num, {}).get(lang, str(nak_num))
+
+
+def label_yoga(yoga_num: int, lang: str = "en") -> str:
+    lang = lang if lang in SUPPORTED_LANGUAGES else "en"
+    return YOGAS.get(yoga_num, {}).get(lang, str(yoga_num))
+
+
+def label_karana(karana_num: int, lang: str = "en") -> str:
+    lang = lang if lang in SUPPORTED_LANGUAGES else "en"
+    return KARANAS.get(karana_num, {}).get(lang, str(karana_num))
 
 
 def label_paksha(paksha: str, lang: str = "en") -> str:
