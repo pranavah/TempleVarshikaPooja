@@ -44,6 +44,49 @@
       <div class="small-muted">Sunrise {{ today_panchanga.sunrise_ist }} | Sunset {{ today_panchanga.sunset_ist }} | Moonrise {{ today_panchanga.moonrise_ist or 'No rise' }}</div>
     </div>
   </div>
+  {% if today_details %}
+  <hr style="border:none; border-top:1px solid var(--border); margin:14px 0;">
+  <div class="grid grid-4" style="gap:12px;">
+    <div>
+      <div class="small-muted">Yoga</div>
+      {% for y in today_details.yogas %}
+        <div><strong>{{ y.name }}</strong> <span class="small-muted date-mono">({{ y.start }} – {{ y.end }})</span></div>
+      {% endfor %}
+    </div>
+    <div>
+      <div class="small-muted">Karana</div>
+      {% for k in today_details.karanas %}
+        <div><strong>{{ k.name }}</strong> <span class="small-muted date-mono">({{ k.start }} – {{ k.end }})</span></div>
+      {% endfor %}
+    </div>
+    <div>
+      <div class="small-muted">Brahmi Muhurta</div>
+      <strong class="date-mono">{{ today_details.brahmi_muhurta.start }} – {{ today_details.brahmi_muhurta.end }}</strong>
+    </div>
+    <div>
+      <div class="small-muted">Sumuhurtha ({{ today_details.sumuhurtha.name }})</div>
+      <strong class="date-mono">{{ today_details.sumuhurtha.start }} – {{ today_details.sumuhurtha.end }}</strong>
+    </div>
+    <div>
+      <div class="small-muted">Rahu Kaala</div>
+      <strong class="date-mono">{{ today_details.rahu_kaala.start }} – {{ today_details.rahu_kaala.end }}</strong>
+    </div>
+    <div>
+      <div class="small-muted">Yamaganda</div>
+      <strong class="date-mono">{{ today_details.yamaganda.start }} – {{ today_details.yamaganda.end }}</strong>
+    </div>
+    <div>
+      <div class="small-muted">Gulika Kaala</div>
+      <strong class="date-mono">{{ today_details.gulika_kaala.start }} – {{ today_details.gulika_kaala.end }}</strong>
+    </div>
+    <div>
+      <div class="small-muted">Durmuhurtha</div>
+      {% for dm in today_details.durmuhurthas %}
+        <div><strong class="date-mono">{{ dm.start }} – {{ dm.end }}</strong></div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
 </div>
 {% endif %}
 

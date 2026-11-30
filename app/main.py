@@ -68,6 +68,7 @@ from app.festivals import get_month_observances
 from app.models import build_devotee_doc_from_form
 from app.panchanga import (
     compute_month_days_cached,
+    get_day_details,
     get_month_days,
     get_month_temple_festivals,
     get_upcoming_pradoshas,
@@ -674,6 +675,7 @@ def create_app(
             "today": today,
             "today_str": today.strftime("%Y-%m-%d"),
             "today_panchanga": today_panchanga,
+            "today_details": get_day_details(today, loc, lang=ctx["lang"]),
             "festivals": get_month_temple_festivals(today.year, today.month, loc, lang=ctx["lang"]),
             "report": report,
             "total_devotees": len(all_devotees),

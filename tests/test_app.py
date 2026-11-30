@@ -285,3 +285,20 @@ def test_full_devotee_crud_multilingual_and_report_override(tmp_path: Path) -> N
     assert prev_nth.status_code == 200
     assert len(prev_nth.json()["occurrences"]) == 1
     assert "2nd Saturday" in prev_nth.json()["rule_summary"]
+
+
+def test_dashboard_renders_today_panchanga_timings(tmp_path: Path) -> None:
+    client = _make_test_client(tmp_path)
+    dash = client.get("/")
+    assert dash.status_code == 200
+    for label in (
+        "Yoga",
+        "Karana",
+        "Brahmi Muhurta",
+        "Sumuhurtha",
+        "Rahu Kaala",
+        "Yamaganda",
+        "Gulika Kaala",
+        "Durmuhurtha",
+    ):
+        assert label in dash.text
