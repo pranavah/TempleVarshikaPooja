@@ -12,6 +12,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
+from app.festivals import FESTIVAL_CATALOG
 from app.i18n import (
     GREGORIAN_MONTHS,
     LUNAR_MONTHS,
@@ -56,6 +57,7 @@ TEMPLATE_COLUMNS = [
     "adhika_preference",
     "pradosha_paksha",
     "selected_dates",
+    "festival_key",
 ]
 
 # Backward-compatible alias
@@ -78,6 +80,7 @@ DROPDOWN_OPTIONS: dict[str, list[str]] = {
         "satyanarayana_purnima",
         "pradosha_pooja",
         "weekly",
+        "festival",
     ],
     "frequency": ["yearly", "monthly", "weekly", "fortnightly"],
     "month_scope": ["all", "every_lunar", "every_solar", "lunar", "solar", "gregorian"],
@@ -93,6 +96,7 @@ DROPDOWN_OPTIONS: dict[str, list[str]] = {
     "weekday_occurrence": ["1", "2", "3", "4", "5", "Last"],
     "adhika_preference": ["nija", "both", "adhika", "ask"],
     "pradosha_paksha": ["both", "shukla", "krishna"],
+    "festival_key": [item["label"] for item in FESTIVAL_CATALOG],
 }
 
 SAMPLE_ROWS = [
@@ -442,6 +446,9 @@ def _validate_rule_completeness(doc: dict[str, Any]) -> None:
     elif cal == "weekly":
         if sched.get("weekday") is None:
             raise ValueError("weekday is required for weekly")
+    elif cal == "festival":
+        if not sched.get("festival_key"):
+            raise ValueError("festival_key is required for festival")
     if cal in ("weekly", "sankashta_chaturthi"):
         if scope == "lunar" and not sched.get("lunar_month"):
             raise ValueError("lunar_month is required when month_scope is 'lunar'")
@@ -523,6 +530,7 @@ def _process_row_dicts(
                 "adhika_preference": (norm_row.get("adhika_preference") or "nija").lower(),
                 "pradosha_paksha": (norm_row.get("pradosha_paksha") or "both").lower(),
                 "selected_dates": norm_row.get("selected_dates", ""),
+                "festival_key": norm_row.get("festival_key", ""),
             }
 
             doc = build_devotee_doc_from_form(form_data)

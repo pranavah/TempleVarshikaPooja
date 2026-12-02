@@ -12,7 +12,7 @@
     var cal = calEl.value;
     var freq = freqEl.value;
 
-    // Auto-adjust frequency for weekly / pradosha / satyanarayana
+    // Auto-adjust frequency for weekly / pradosha / satyanarayana / festival
     var wdOccEl = qs("weekday_occurrence");
     var wdOcc = wdOccEl ? wdOccEl.value : "";
     if (cal === "weekly") {
@@ -26,6 +26,10 @@
     } else if (cal === "pradosha_pooja") {
       freqEl.value = "fortnightly";
       freq = "fortnightly";
+    } else if (cal === "festival") {
+      var fkEl = qs("festival_key");
+      freqEl.value = (fkEl && fkEl.value === "maasa_shivaraatri") ? "monthly" : "yearly";
+      freq = freqEl.value;
     } else if (freq === "weekly" || freq === "fortnightly") {
       freqEl.value = cal === "satyanarayana_purnima" ? "monthly" : "yearly";
       freq = freqEl.value;
@@ -69,9 +73,11 @@
       (cal === "weekly" && (scope === "lunar" || scope === "every_lunar"));
 
     var isPradosha = cal === "pradosha_pooja";
+    var isFestival = cal === "festival";
     var pradoshaModeEl = qs("pradosha_mode");
     var pradoshaMode = pradoshaModeEl ? pradoshaModeEl.value : "recurring";
 
+    toggleGroup("grp_festival", isFestival);
     toggleGroup("grp_lunar_month", showLunarMonth);
     toggleGroup("grp_solar_month", showSolarMonth);
     toggleGroup("grp_gregorian_month", showGregMonth);
@@ -222,6 +228,7 @@
       "adhika_preference",
       "pradosha_paksha",
       "pradosha_mode",
+      "festival_key",
     ];
     fields.forEach(function (f) {
       var el = qs(f);
@@ -308,7 +315,7 @@
 
   document.addEventListener("DOMContentLoaded", function () {
     updateDevoteeRuleVisibility();
-    ["calendar_type", "frequency", "month_scope", "pradosha_mode", "weekday_occurrence"].forEach(function (id) {
+    ["calendar_type", "frequency", "month_scope", "pradosha_mode", "weekday_occurrence", "festival_key"].forEach(function (id) {
       var el = qs(id);
       if (el) el.addEventListener("change", updateDevoteeRuleVisibility);
     });

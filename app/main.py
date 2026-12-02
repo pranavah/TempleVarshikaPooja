@@ -64,7 +64,7 @@ from app.email_service import (
     parse_recipients,
     send_email_message,
 )
-from app.festivals import get_month_observances
+from app.festivals import FESTIVAL_CATALOG, get_month_observances
 from app.models import build_devotee_doc_from_form
 from app.panchanga import (
     compute_month_days_cached,
@@ -278,6 +278,7 @@ def create_app(
             "weekdays": [
                 {"value": k, "label": v.get(lang, v["en"])} for k, v in WEEKDAYS.items()
             ],
+            "festivals_list": FESTIVAL_CATALOG,
             "devotee_languages": DEVOTEE_PREFERRED_LANGUAGES,
             "label_lunar_month": lambda m: label_lunar_month(m, lang),
             "label_solar_month": lambda m: label_solar_month(m, lang),
@@ -820,6 +821,7 @@ def create_app(
                 "nakshatra": 7,
                 "weekday": 5,
                 "adhika_preference": "nija",
+                "festival_key": "chandramaana_yugadi",
             },
         }
         ctx["is_edit"] = False
@@ -936,6 +938,7 @@ def create_app(
         pradosha_paksha: str = "both",
         pradosha_mode: str = "recurring",
         selected_dates: str = "",
+        festival_key: str = "",
     ) -> JSONResponse:
         lang = get_lang(request)
         loc = location_from_settings(db.get_settings())
@@ -958,6 +961,7 @@ def create_app(
             "pradosha_paksha": pradosha_paksha,
             "pradosha_mode": pradosha_mode,
             "selected_dates": sel_list,
+            "festival_key": festival_key,
         }
         all_occurrences: list[dict[str, Any]] = []
         for m in range(1, 13):

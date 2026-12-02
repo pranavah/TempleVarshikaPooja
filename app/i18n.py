@@ -250,6 +250,11 @@ CALENDAR_TYPES = [
         "kn": "ವಾರದ ದಿನ / Nನೇ ವಾರ (ಪ್ರತಿ ವಾರ, ತಿಂಗಳು, ಚಾಂದ್ರ ಅಥವಾ ಸೌರ ಮಾಸ)",
         "sa": "वासरः / N-तम वासरः (प्रति सप्ताहः, मासः, चान्द्रः, सौरः वा)",
     }),
+    ("festival", {
+        "en": "Specific Festival Day (Dharma Sindhu / Ontikoppal)",
+        "kn": "ನಿರ್ದಿಷ್ಟ ಹಬ್ಬದ ದಿನ (ಧರ್ಮಸಿಂಧು / ಒಂಟಿಕೊಪ್ಪಲ್)",
+        "sa": "विशिष्ट उत्सव दिनम् (धर्मसिन्धु / ओण्टिकोप्पल्)",
+    }),
 ]
 
 UI_STRINGS = {
@@ -292,6 +297,7 @@ UI_STRINGS = {
         "nakshatra": "Nakshatra",
         "weekday": "Weekday",
         "weekday_occurrence": "Weekday Occurrence (Every Week or 1st–5th / Last)",
+        "festival_day": "Festival / Observance Day",
         "adhika_preference": "If Adhika Maasa occurs",
         "save_entry": "Save Pooja Registration",
         "update_entry": "Update Registration",
@@ -349,6 +355,7 @@ UI_STRINGS = {
         "nakshatra": "ನಕ್ಷತ್ರ",
         "weekday": "ವಾರ",
         "weekday_occurrence": "ವಾರದ ಪುನರಾವರ್ತನೆ (ಪ್ರತಿ ವಾರ ಅಥವಾ 1–5ನೇ / ಕೊನೆಯ)",
+        "festival_day": "ಹಬ್ಬದ ದಿನ / ವಿಶೇಷ ಆಚರಣೆ",
         "adhika_preference": "ಅಧಿಕ ಮಾಸ ಬಂದಾಗ",
         "save_entry": "ನೋಂದಣಿ ಉಳಿಸಿ",
         "update_entry": "ನೋಂದಣಿ ನವೀಕರಿಸಿ",
@@ -406,6 +413,7 @@ UI_STRINGS = {
         "nakshatra": "नक्षत्रम्",
         "weekday": "वासरः",
         "weekday_occurrence": "वासर क्रमः (प्रति सप्ताहः वा 1–5 / अन्तिमः)",
+        "festival_day": "उत्सव दिनम्",
         "adhika_preference": "अधिकमास नियमः",
         "save_entry": "पञ्जीकरणं रक्षतु",
         "update_entry": "अद्यतनं करोतु",

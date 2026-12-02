@@ -681,6 +681,11 @@ def summarize_rule(rule: dict[str, Any], lang: str = "en") -> str:
             return f"Every {wd} (All Solar Months)"
         return f"Every {wd} in {month_scope_label()}"
 
+    if cal == "festival":
+        from app.festivals import get_festival_label
+
+        return f"Festival Day: {get_festival_label(str(rule.get('festival_key') or ''))}"
+
     return f"{cal} ({freq})"
 
 
@@ -1733,6 +1738,27 @@ def resolve_rule_for_month(
     # 4c. Pradosha Pooja (Evening Trayodashi for Shiva Panchayatana Sannidhi)
     if cal_type == "pradosha_pooja":
         return _resolve_pradosha_pooja(all_days, year, month, rule, loc, lang)
+
+    # 4d. Specific Festival Day (delegates to Dharma Sindhu / Nirnaya Sindhu festival engine)
+    if cal_type == "festival":
+        from app.festivals import resolve_festival_dates_for_month
+
+        f_key = str(rule.get("festival_key") or "").strip()
+        matched_dates = resolve_festival_dates_for_month(f_key, year, month, loc)
+        day_map = {d.gregorian_date.strftime("%Y-%m-%d"): d for d in month_days}
+        occurrences = []
+        for k, d_str in enumerate(matched_dates, start=1):
+            d_obj = day_map.get(d_str)
+            occurrences.append(
+                ComputedOccurrence(
+                    occurrence_key=str(k),
+                    date_str=d_str,
+                    has_doubt=False,
+                    panchanga_details=format_day_panchanga(d_obj, loc, lang) if d_obj else "",
+                    rule_summary=summarize_rule(rule, lang),
+                )
+            )
+        return occurrences
 
     # 5. Tithi-based Sunrise rules
     if cal_type in ("lunar_tithi", "solar_lunar_tithi", "gregorian_lunar_tithi"):

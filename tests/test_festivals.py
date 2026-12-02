@@ -272,3 +272,90 @@ def test_panchanga_explorer_route_renders_observances(tmp_path: Path):
     assert "Mahaabhishekam to Sri Varasiddhi Vinaayaka Swami" in r_nov.text
     assert "Neeru Tumbo Habba" in r_nov.text
     assert "Kaartika Somavaara" in r_nov.text
+
+
+def test_devotee_entry_on_specific_festival_day(tmp_path: Path):
+    client = _make_client(tmp_path)
+    resp = client.post(
+        "/login",
+        data={"username": "admin", "password": "secret123"},
+        follow_redirects=False,
+    )
+    assert resp.status_code == 303
+
+    # Form page includes festival calendar_type and festival_key options
+    form_page = client.get("/devotees/new")
+    assert form_page.status_code == 200
+    assert 'value="festival"' in form_page.text
+    assert 'id="festival_key"' in form_page.text
+    assert "Sri Varasiddhi Vinaayaka Vrata" in form_page.text
+
+    # Invalid festival_key fails validation cleanly
+    bad = client.post(
+        "/devotees/new",
+        data={
+            "name": "Bad Festival",
+            "calendar_type": "festival",
+            "festival_key": "not_a_real_festival",
+        },
+    )
+    assert bad.status_code == 400
+
+    # Register pooja on Sri Varasiddhi Vinaayaka Vrata
+    created = client.post(
+        "/devotees/new",
+        data={
+            "name": "Ganesha Seva Devotee",
+            "preferred_language": "kn",
+            "pooja_category": "varshika",
+            "pooja_name": "",
+            "active": "true",
+            "calendar_type": "festival",
+            "festival_key": "sri_varasiddhi_vinaayaka_vrata",
+        },
+        follow_redirects=False,
+    )
+    assert created.status_code == 303
+
+    # Verify edit form preserves festival_key and list shows summary
+    devs = client.get("/devotees?q=Ganesha+Seva+Devotee")
+    assert devs.status_code == 200
+    assert "Festival Day: Sri Varasiddhi Vinaayaka Vrata" in devs.text
+
+    # Monthly report for Sept 2026 resolves to exact Dharma Sindhu date (2026-09-14)
+    rep_sep = client.get("/reports?year=2026&month=9")
+    assert rep_sep.status_code == 200
+    assert "Ganesha Seva Devotee" in rep_sep.text
+    assert "2026-09-14" in rep_sep.text
+
+    # Live preview API resolves using prepared festival engine
+    prev_vv = client.get(
+        "/api/preview-rule?year=2026&calendar_type=festival&festival_key=sri_varasiddhi_vinaayaka_vrata"
+    )
+    assert prev_vv.status_code == 200
+    assert [o["date"] for o in prev_vv.json()["occurrences"]] == ["2026-09-14"]
+
+    prev_rn = client.get(
+        "/api/preview-rule?year=2026&calendar_type=festival&festival_key=chandramana_sri_rama_navami"
+    )
+    assert prev_rn.status_code == 200
+    assert [o["date"] for o in prev_rn.json()["occurrences"]] == ["2026-03-26"]
+
+    prev_ms = client.get(
+        "/api/preview-rule?year=2026&calendar_type=festival&festival_key=maasa_shivaraatri"
+    )
+    assert prev_ms.status_code == 200
+    # 2026 has 11 Maasa Shivaraatris (including Adhika Jyeshtha on Jun 13) + 1 Mahaa Shivaraatri (Feb 15)
+    assert len(prev_ms.json()["occurrences"]) == 11
+
+    prev_maha = client.get(
+        "/api/preview-rule?year=2026&calendar_type=festival&festival_key=mahaa_shivaraatri"
+    )
+    assert prev_maha.status_code == 200
+    assert [o["date"] for o in prev_maha.json()["occurrences"]] == ["2026-02-15"]
+
+    prev_ks = client.get(
+        "/api/preview-rule?year=2026&calendar_type=festival&festival_key=kone_kaartika_somavaara"
+    )
+    assert prev_ks.status_code == 200
+    assert [o["date"] for o in prev_ks.json()["occurrences"]] == ["2026-12-07"]

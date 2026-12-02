@@ -21,6 +21,7 @@ CalendarType = Literal[
     "satyanarayana_purnima",
     "pradosha_pooja",
     "weekly",
+    "festival",
 ]
 
 
@@ -42,6 +43,7 @@ class PoojaScheduleRule(BaseModel):
     pradosha_paksha: Literal["both", "shukla", "krishna"] = "both"
     pradosha_mode: Literal["recurring", "selected_dates"] = "recurring"
     selected_dates: list[str] = Field(default_factory=list)
+    festival_key: str = ""
 
     @field_validator("weekday_occurrence")
     @classmethod
@@ -135,6 +137,18 @@ def build_devotee_doc_from_form(form: dict[str, Any]) -> dict[str, Any]:
         freq = "fortnightly"
     elif cal_type == "satyanarayana_purnima" and freq not in ("yearly", "monthly"):
         freq = "monthly"
+    elif cal_type == "festival":
+        month_scope = "all"
+
+    festival_key = ""
+    if cal_type == "festival":
+        from app.festivals import get_festival_label, resolve_festival_key
+
+        raw_fest = form.get("festival_key") or form.get("festival") or ""
+        festival_key = resolve_festival_key(str(raw_fest))
+        if not festival_key:
+            raise ValueError("Please select a valid festival day.")
+        freq = "monthly" if festival_key == "maasa_shivaraatri" else "yearly"
 
     if cal_type in ("lunar_tithi", "lunar_nakshatra"):
         month_scope = "all" if freq == "monthly" else "lunar"
@@ -166,6 +180,10 @@ def build_devotee_doc_from_form(form: dict[str, Any]) -> dict[str, Any]:
         default_pooja_name = "Pradosha Pooja (Shiva Panchayatana Sannidhi)"
     elif cal_type == "sankashta_chaturthi":
         default_pooja_name = "Sankashta Hara Chaturthi Pooja"
+    elif cal_type == "festival" and festival_key:
+        from app.festivals import get_festival_label
+
+        default_pooja_name = get_festival_label(festival_key)
 
     rule = PoojaScheduleRule(
         calendar_type=cal_type,  # type: ignore[arg-type]
@@ -185,6 +203,7 @@ def build_devotee_doc_from_form(form: dict[str, Any]) -> dict[str, Any]:
         pradosha_paksha=str(form.get("pradosha_paksha") or "both"),  # type: ignore[arg-type]
         pradosha_mode=pradosha_mode,  # type: ignore[arg-type]
         selected_dates=selected_dates,
+        festival_key=festival_key,
     )
 
     payload = DevoteePayload(
