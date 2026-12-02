@@ -359,3 +359,35 @@ def test_devotee_entry_on_specific_festival_day(tmp_path: Path):
     )
     assert prev_ks.status_code == 200
     assert [o["date"] for o in prev_ks.json()["occurrences"]] == ["2026-12-07"]
+
+
+def test_mahaganapati_sahasra_modaka_homa_sunday_rule(tmp_path: Path):
+    # 2026: Vrata 2026-09-14 (Mon) .. Ananta 2026-09-25 (Fri) -> Sunday 2026-09-20
+    sep26 = get_month_observances(2026, 9, LOC)
+    assert _dates_for_badge(sep26, "Mahaganapati Sahasra Modaka Homa") == ["2026-09-20"]
+
+    # 2021: Ananta Chaturdashi falls on Sunday (2021-09-19); Homa falls before it on 2021-09-12
+    sep21 = get_month_observances(2021, 9, LOC)
+    assert _dates_for_badge(sep21, "Mahaganapati Sahasra Modaka Homa") == ["2021-09-12"]
+
+    # 2022: Crosses month boundary (Vrata Aug 31 .. Ananta Sep 9) -> Sunday Sep 4
+    aug22 = get_month_observances(2022, 8, LOC)
+    sep22 = get_month_observances(2022, 9, LOC)
+    assert _dates_for_badge(aug22, "Mahaganapati Sahasra Modaka Homa") == []
+    assert _dates_for_badge(sep22, "Mahaganapati Sahasra Modaka Homa") == ["2022-09-04"]
+
+    # 2030: Vrata falls on Sunday (2030-09-01); Homa is Sunday strictly between (2030-09-08)
+    sep30 = get_month_observances(2030, 9, LOC)
+    assert _dates_for_badge(sep30, "Mahaganapati Sahasra Modaka Homa") == ["2030-09-08"]
+
+    # Register devotee via UI form & verify Panchanga Explorer and /api/preview-rule
+    client = _make_client(tmp_path)
+    client.post("/login", data={"username": "admin", "password": "secret123"}, follow_redirects=False)
+    r_panch = client.get("/panchanga?year=2026&month=9")
+    assert "Mahaganapati Sahasra Modaka Homa" in r_panch.text
+
+    prev = client.get(
+        "/api/preview-rule?year=2026&calendar_type=festival&festival_key=mahaganapati_sahasra_modaka_homa"
+    )
+    assert prev.status_code == 200
+    assert [o["date"] for o in prev.json()["occurrences"]] == ["2026-09-20"]

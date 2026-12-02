@@ -471,10 +471,23 @@ def get_month_observances(
         matching_ananta = [ad for ad in ananta_dates if 7 <= (ad - vd).days <= 14]
         end_d = min(matching_ananta) if matching_ananta else (vd + timedelta(days=10))
         cur = vd
+        sundays_before_ananta: list[date] = []
         while cur <= end_d:
             if cur in target_dates:
                 _add_badge(day_badges, cur.strftime("%Y-%m-%d"), "Sri Ganeshotsavam", "span")
+            if cur < end_d and cur.weekday() == 6:
+                sundays_before_ananta.append(cur)
             cur += timedelta(days=1)
+        if sundays_before_ananta:
+            strict_between = [s for s in sundays_before_ananta if s > vd]
+            homa_day = strict_between[-1] if strict_between else sundays_before_ananta[-1]
+            if homa_day in target_dates:
+                _add_badge(
+                    day_badges,
+                    homa_day.strftime("%Y-%m-%d"),
+                    "Mahaganapati Sahasra Modaka Homa",
+                    "utsava",
+                )
 
     prathama_dates: list[date] = []
     for s_jd, e_jd, _, _ in _collect_tithi_intervals(sorted_dates, window_map, 7, 1):
@@ -619,6 +632,7 @@ FESTIVAL_CATALOG: list[dict[str, str]] = [
     {"key": "vaamana_jayanti", "label": "Vaamana Jayanti"},
     {"key": "ananta_chaturdashi", "label": "Ananta Chaturdashi"},
     {"key": "sri_ganeshotsavam", "label": "Sri Ganeshotsavam"},
+    {"key": "mahaganapati_sahasra_modaka_homa", "label": "Mahaganapati Sahasra Modaka Homa"},
     {"key": "mahaalaya_paksha_aarambha", "label": "Mahaalaya Paksha Aarambha"},
     {"key": "mahaalaya_amavasya", "label": "Mahaalaya Amavasya"},
     {"key": "sharannavaraatri_utsavam", "label": "Sharannavaraatri Utsavam"},
