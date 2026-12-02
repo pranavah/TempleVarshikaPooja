@@ -12,7 +12,7 @@ from urllib.parse import urlencode, urlparse
 
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -24,7 +24,9 @@ from app.auth import (
     LoginRateLimiter,
     create_oauth_state_token,
     create_session_token,
+    decrypt_backup_bytes,
     decrypt_secret,
+    encrypt_backup_bytes,
     encrypt_secret,
     get_current_admin,
     hash_password,
@@ -65,7 +67,13 @@ from app.email_service import (
     parse_recipients,
     send_email_message,
 )
-from app.festivals import FESTIVAL_CATALOG, get_month_observances
+from app.festivals import (
+    KALA_OPTIONS,
+    build_festival_catalog,
+    get_month_observances,
+    normalize_custom_festival,
+    resolve_festival_key,
+)
 from app.models import DevoteePayload, build_devotee_doc_from_form
 from app.panchanga import (
     compute_month_days_cached,
@@ -238,6 +246,25 @@ def create_app(
         org_type_label = label_organization_type(org_type, lang) if org_type else ""
         org_name = str(settings.get("organization_name", "")).strip()
         temple_org_label = f"{org_name} ({org_type_label})" if org_name and org_type_label else (org_name or org_type_label)
+        disabled_calendars = set(settings.get("disabled_calendars") or [])
+        disabled_festivals = set(settings.get("disabled_festivals") or [])
+        custom_festivals = list(settings.get("custom_festivals") or [])
+        all_calendars_status = [
+            {
+                "value": k,
+                "label": labels.get(lang, labels["en"]),
+                "enabled": k not in disabled_calendars,
+            }
+            for k, labels in CALENDAR_TYPES
+        ]
+        enabled_calendar_types = [
+            {"value": c["value"], "label": c["label"]}
+            for c in all_calendars_status
+            if c["enabled"]
+        ]
+        active_festivals, all_festivals_status = build_festival_catalog(
+            custom_festivals, disabled_festivals
+        )
         return {
             "request": request,
             "lang": lang,
@@ -255,9 +282,15 @@ def create_app(
             "db_mode": db.mode_label,
             "active_page": active_page,
             "calendar_types": [
-                {"value": k, "label": labels.get(lang, labels["en"])}
-                for k, labels in CALENDAR_TYPES
+                {"value": c["value"], "label": c["label"]}
+                for c in all_calendars_status
             ],
+            "enabled_calendar_types": enabled_calendar_types,
+            "all_calendars_status": all_calendars_status,
+            "all_festivals_status": all_festivals_status,
+            "disabled_calendars": sorted(disabled_calendars),
+            "disabled_festivals": sorted(disabled_festivals),
+            "custom_festivals": custom_festivals,
             "lunar_months": [
                 {"value": k, "label": v.get(lang, v["en"])} for k, v in LUNAR_MONTHS.items()
             ],
@@ -279,7 +312,7 @@ def create_app(
             "weekdays": [
                 {"value": k, "label": v.get(lang, v["en"])} for k, v in WEEKDAYS.items()
             ],
-            "festivals_list": FESTIVAL_CATALOG,
+            "festivals_list": active_festivals,
             "devotee_languages": DEVOTEE_PREFERRED_LANGUAGES,
             "label_lunar_month": lambda m: label_lunar_month(m, lang),
             "label_solar_month": lambda m: label_solar_month(m, lang),
@@ -685,6 +718,51 @@ def create_app(
         })
         return templates.TemplateResponse(request, "dashboard.html", ctx)
 
+    def _apply_edit_form_options(ctx: dict[str, Any], existing_dev: dict[str, Any] | None) -> None:
+        form_cals = list(ctx["enabled_calendar_types"])
+        form_fests = list(ctx["festivals_list"])
+        if existing_dev:
+            sched = existing_dev.get("schedule") or {}
+            ex_cal = str(sched.get("calendar_type", "")).strip()
+            if ex_cal and ex_cal not in {c["value"] for c in form_cals}:
+                orig_label = next(
+                    (c["label"] for c in ctx["all_calendars_status"] if c["value"] == ex_cal),
+                    ex_cal,
+                )
+                form_cals.append({"value": ex_cal, "label": f"{orig_label} (Disabled)"})
+            ex_fkey = str(sched.get("festival_key", "")).strip()
+            if ex_fkey and ex_fkey not in {f["key"] for f in form_fests}:
+                match_f = next(
+                    (dict(f) for f in ctx["all_festivals_status"] if f["key"] == ex_fkey),
+                    None,
+                )
+                if match_f:
+                    match_f["label"] = f"{match_f['label']} (Disabled)"
+                    form_fests.append(match_f)
+        ctx["form_calendar_types"] = form_cals
+        ctx["festivals_list"] = form_fests
+
+    def _validate_enabled_rule_choices(
+        form: dict[str, Any],
+        settings_doc: dict[str, Any],
+        existing_sched: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
+        disabled_cals = set(settings_doc.get("disabled_calendars") or [])
+        disabled_fests = set(settings_doc.get("disabled_festivals") or [])
+        custom_fests = list(settings_doc.get("custom_festivals") or [])
+        cal_val = str(form.get("calendar_type", "")).strip()
+        ex_cal = str((existing_sched or {}).get("calendar_type", "")).strip()
+        if cal_val in disabled_cals and cal_val != ex_cal:
+            raise ValueError("Selected calendar type is currently disabled by admin.")
+        if cal_val == "festival":
+            fkey = resolve_festival_key(form.get("festival_key"), custom_festivals=custom_fests)
+            ex_fkey = str((existing_sched or {}).get("festival_key", "")).strip()
+            if not fkey:
+                raise ValueError("Selected festival is not recognized.")
+            if fkey in disabled_fests and fkey != ex_fkey:
+                raise ValueError("Selected festival is currently disabled by admin.")
+        return custom_fests
+
     # --- Devotee List & Entry ---
     @app.get("/devotees", response_class=HTMLResponse)
     def devotees_list(
@@ -696,7 +774,11 @@ def create_app(
         ctx = base_ctx(request, "devotees")
         items = db.list_devotees(search=q, calendar_type=calendar_type)
         for item in items:
-            item["rule_summary"] = summarize_rule(item.get("schedule", {}), ctx["lang"])
+            item["rule_summary"] = summarize_rule(
+                item.get("schedule", {}),
+                ctx["lang"],
+                custom_festivals=ctx["custom_festivals"],
+            )
         ctx.update({
             "devotees": items,
             "q": q,
@@ -789,7 +871,7 @@ def create_app(
             {
                 "row_num": row_num,
                 "doc": doc,
-                "rule_summary": summarize_rule(doc.get("schedule", {}), ctx["lang"]),
+                "rule_summary": summarize_rule(doc.get("schedule", {}), ctx["lang"], custom_festivals=ctx["custom_festivals"]),
             }
             for row_num, doc in zip(result.row_numbers, result.valid_docs)
         ]
@@ -803,7 +885,7 @@ def create_app(
                 "reason": sr.reason,
                 "doc": sr.doc,
                 "doc_json": json.dumps(sr.doc, ensure_ascii=False),
-                "rule_summary": summarize_rule(sr.doc.get("schedule", {}), ctx["lang"]),
+                "rule_summary": summarize_rule(sr.doc.get("schedule", {}), ctx["lang"], custom_festivals=ctx["custom_festivals"]),
             }
             for sr in result.skipped_rows
         ]
@@ -842,7 +924,7 @@ def create_app(
             {
                 "row_num": idx,
                 "doc": doc,
-                "rule_summary": summarize_rule(doc.get("schedule", {}), ctx["lang"]),
+                "rule_summary": summarize_rule(doc.get("schedule", {}), ctx["lang"], custom_festivals=ctx["custom_festivals"]),
             }
             for idx, doc in enumerate(valid_forced, start=1)
         ]
@@ -864,13 +946,26 @@ def create_app(
         if isinstance(auth, RedirectResponse):
             return auth
         ctx = base_ctx(request, "register")
+        enabled_cals = ctx["enabled_calendar_types"]
+        enabled_cal_ids = {c["value"] for c in enabled_cals}
+        default_cal = (
+            "lunar_tithi"
+            if ("lunar_tithi" in enabled_cal_ids or not enabled_cals)
+            else enabled_cals[0]["value"]
+        )
+        default_fest = (
+            ctx["festivals_list"][0]["key"]
+            if ctx["festivals_list"]
+            else "chandramaana_yugadi"
+        )
+        ctx["form_calendar_types"] = enabled_cals
         ctx["devotee"] = {
             "preferred_language": "kn",
             "pooja_category": "shashvata",
             "pooja_name": "Shashvata Pooja",
             "active": True,
             "schedule": {
-                "calendar_type": "lunar_tithi",
+                "calendar_type": default_cal,
                 "frequency": "yearly",
                 "month_scope": "lunar",
                 "lunar_month": 1,
@@ -883,7 +978,7 @@ def create_app(
                 "nakshatra": 7,
                 "weekday": 5,
                 "adhika_preference": "nija",
-                "festival_key": "chandramaana_yugadi",
+                "festival_key": default_fest,
             },
         }
         ctx["is_edit"] = False
@@ -901,10 +996,13 @@ def create_app(
         form["lunar_months"] = form_data.getlist("lunar_months")
         form["solar_months"] = form_data.getlist("solar_months")
         form["gregorian_months"] = form_data.getlist("gregorian_months")
+        settings_now = db.get_settings()
         try:
-            doc = build_devotee_doc_from_form(form)
+            custom_fests = _validate_enabled_rule_choices(form, settings_now)
+            doc = build_devotee_doc_from_form(form, custom_festivals=custom_fests)
         except Exception as exc:
             ctx = base_ctx(request, "register")
+            ctx["form_calendar_types"] = ctx["enabled_calendar_types"]
             ctx["devotee"] = form
             ctx["is_edit"] = False
             ctx["error"] = f"Validation error: {exc}"
@@ -930,6 +1028,7 @@ def create_app(
         if not dev:
             raise HTTPException(status_code=404, detail="Devotee not found")
         ctx = base_ctx(request, "devotees")
+        _apply_edit_form_options(ctx, dev)
         ctx["devotee"] = dev
         ctx["is_edit"] = True
         ctx["preview_year"] = date.today().year
@@ -940,16 +1039,24 @@ def create_app(
         auth = require_admin_or_redirect(request)
         if isinstance(auth, RedirectResponse):
             return auth
+        existing_dev = db.get_devotee(devotee_id)
+        if not existing_dev:
+            raise HTTPException(status_code=404, detail="Devotee not found")
         form_data = await request.form()
         form = dict(form_data)
         form["selected_dates"] = form_data.getlist("selected_dates")
         form["lunar_months"] = form_data.getlist("lunar_months")
         form["solar_months"] = form_data.getlist("solar_months")
         form["gregorian_months"] = form_data.getlist("gregorian_months")
+        settings_now = db.get_settings()
         try:
-            doc = build_devotee_doc_from_form(form)
+            custom_fests = _validate_enabled_rule_choices(
+                form, settings_now, existing_sched=existing_dev.get("schedule")
+            )
+            doc = build_devotee_doc_from_form(form, custom_festivals=custom_fests)
         except Exception as exc:
             ctx = base_ctx(request, "devotees")
+            _apply_edit_form_options(ctx, existing_dev)
             ctx["devotee"] = {"id": devotee_id, **form}
             ctx["is_edit"] = True
             ctx["error"] = f"Validation error: {exc}"
@@ -1053,9 +1160,20 @@ def create_app(
             "selected_dates": sel_list,
             "festival_key": festival_key,
         }
+        s_doc = db.get_settings()
+        custom_fests = s_doc.get("custom_festivals") or []
+        disabled_fests = s_doc.get("disabled_festivals") or []
         all_occurrences: list[dict[str, Any]] = []
         for m in range(1, 13):
-            occs = resolve_rule_for_month(rule, year, m, loc, lang=lang)
+            occs = resolve_rule_for_month(
+                rule,
+                year,
+                m,
+                loc,
+                lang=lang,
+                custom_festivals=custom_fests,
+                disabled_festivals=disabled_fests,
+            )
             for occ in occs:
                 all_occurrences.append({
                     "month": m,
@@ -1070,7 +1188,7 @@ def create_app(
                 })
         return JSONResponse({
             "year": year,
-            "rule_summary": summarize_rule(rule, lang),
+            "rule_summary": summarize_rule(rule, lang, custom_festivals=custom_fests),
             "occurrences": all_occurrences,
         })
 
@@ -1248,7 +1366,14 @@ def create_app(
             "selected_year": year,
             "selected_month": month,
             "month_days": month_days,
-            "festivals": get_month_observances(year, month, loc, lang=ctx["lang"]),
+            "festivals": get_month_observances(
+                year,
+                month,
+                loc,
+                lang=ctx["lang"],
+                custom_festivals=ctx["custom_festivals"],
+                disabled_festivals=ctx["disabled_festivals"],
+            ),
             "location": loc,
         })
         return templates.TemplateResponse(request, "panchanga_explorer.html", ctx)
@@ -1375,6 +1500,168 @@ def create_app(
             return templates.TemplateResponse(request, "settings.html", ctx, status_code=400)
 
         return RedirectResponse(url="/settings?msg=email_tested", status_code=303)
+
+    # --- Admin Management: Calendars, Festivals, Encrypted Backups ---
+    def _admin_manage_ctx(
+        request: Request,
+        msg: str = "",
+        error: str = "",
+        restored: str = "",
+    ) -> dict[str, Any]:
+        ctx = base_ctx(request, "admin_manage")
+        all_fests = ctx["all_festivals_status"]
+        ctx.update({
+            "enabled_festivals": [f for f in all_fests if f["enabled"]],
+            "disabled_festivals_list": [f for f in all_fests if not f["enabled"]],
+            "kala_options": KALA_OPTIONS,
+            "msg": msg,
+            "error": error,
+            "restored_info": restored,
+        })
+        return ctx
+
+    @app.get("/admin/manage", response_class=HTMLResponse)
+    def admin_manage_page(
+        request: Request,
+        msg: str = "",
+        error: str = "",
+        restored: str = "",
+    ) -> Any:
+        auth = require_admin_or_redirect(request)
+        if isinstance(auth, RedirectResponse):
+            return auth
+        return templates.TemplateResponse(
+            request, "admin_manage.html", _admin_manage_ctx(request, msg=msg, error=error, restored=restored)
+        )
+
+    @app.post("/admin/calendars")
+    async def admin_calendars_submit(request: Request) -> Any:
+        auth = require_admin_or_redirect(request)
+        if isinstance(auth, RedirectResponse):
+            return auth
+        form_data = await request.form()
+        enabled_set = set(form_data.getlist("enabled_calendars"))
+        all_keys = [k for k, _ in CALENDAR_TYPES]
+        if not (enabled_set & set(all_keys)):
+            ctx = _admin_manage_ctx(
+                request, error="At least one calendar must remain enabled."
+            )
+            return templates.TemplateResponse(request, "admin_manage.html", ctx, status_code=400)
+        disabled_calendars = [k for k in all_keys if k not in enabled_set]
+        db.update_settings({"disabled_calendars": disabled_calendars})
+        return RedirectResponse(url="/admin/manage?msg=calendars_saved", status_code=303)
+
+    @app.post("/admin/festivals/add")
+    async def admin_festival_add(request: Request) -> Any:
+        auth = require_admin_or_redirect(request)
+        if isinstance(auth, RedirectResponse):
+            return auth
+        form_data = await request.form()
+        s = db.get_settings()
+        custom_fests = list(s.get("custom_festivals") or [])
+        disabled_fests = list(s.get("disabled_festivals") or [])
+        _, all_entries = build_festival_catalog(custom_fests, disabled_fests)
+        existing_keys = {e["key"] for e in all_entries}
+        try:
+            new_fest = normalize_custom_festival(dict(form_data), existing_keys=existing_keys)
+        except Exception as exc:
+            ctx = _admin_manage_ctx(request, error=str(exc))
+            return templates.TemplateResponse(request, "admin_manage.html", ctx, status_code=400)
+        custom_fests.append(new_fest)
+        disabled_fests = [k for k in disabled_fests if k != new_fest["key"]]
+        db.update_settings({
+            "custom_festivals": custom_fests,
+            "disabled_festivals": disabled_fests,
+        })
+        return RedirectResponse(url="/admin/manage?msg=festival_added", status_code=303)
+
+    @app.post("/admin/festivals/toggle")
+    def admin_festival_toggle(
+        request: Request,
+        festival_key: str = Form(...),
+        action: str = Form(...),
+    ) -> Any:
+        auth = require_admin_or_redirect(request)
+        if isinstance(auth, RedirectResponse):
+            return auth
+        s = db.get_settings()
+        custom_fests = list(s.get("custom_festivals") or [])
+        disabled_fests = list(s.get("disabled_festivals") or [])
+        _, all_entries = build_festival_catalog(custom_fests, disabled_fests)
+        known_keys = {e["key"] for e in all_entries}
+        if festival_key not in known_keys:
+            ctx = _admin_manage_ctx(request, error="Unknown festival key.")
+            return templates.TemplateResponse(request, "admin_manage.html", ctx, status_code=400)
+        act = action.strip().lower()
+        if act == "disable":
+            if festival_key not in disabled_fests:
+                disabled_fests.append(festival_key)
+            db.update_settings({"disabled_festivals": disabled_fests})
+            return RedirectResponse(url="/admin/manage?msg=festival_disabled", status_code=303)
+        if act == "enable":
+            disabled_fests = [k for k in disabled_fests if k != festival_key]
+            db.update_settings({"disabled_festivals": disabled_fests})
+            return RedirectResponse(url="/admin/manage?msg=festival_enabled", status_code=303)
+        ctx = _admin_manage_ctx(request, error="Invalid festival toggle action.")
+        return templates.TemplateResponse(request, "admin_manage.html", ctx, status_code=400)
+
+    @app.post("/admin/backup/export")
+    def admin_backup_export(
+        request: Request,
+        backup_passphrase: str = Form(""),
+    ) -> Any:
+        auth = require_admin_or_redirect(request)
+        if isinstance(auth, RedirectResponse):
+            return auth
+        snapshot_json = db.export_backup_json()
+        encrypted_bytes = encrypt_backup_bytes(
+            snapshot_json,
+            cfg.secret_key,
+            passphrase=backup_passphrase,
+        )
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        return Response(
+            content=encrypted_bytes,
+            media_type="application/octet-stream",
+            headers={
+                "Content-Disposition": f'attachment; filename="temple_backup_{stamp}.tvpbak"',
+            },
+        )
+
+    @app.post("/admin/backup/import")
+    async def admin_backup_import(
+        request: Request,
+        backup_file: UploadFile = File(...),
+        backup_passphrase: str = Form(""),
+    ) -> Any:
+        auth = require_admin_or_redirect(request)
+        if isinstance(auth, RedirectResponse):
+            return auth
+        raw_bytes = await backup_file.read()
+        if not raw_bytes:
+            ctx = _admin_manage_ctx(request, error="Backup file is empty.")
+            return templates.TemplateResponse(request, "admin_manage.html", ctx, status_code=400)
+        try:
+            snapshot_json = decrypt_backup_bytes(
+                raw_bytes,
+                cfg.secret_key,
+                passphrase=backup_passphrase,
+            )
+            counts = db.restore_backup_json(snapshot_json)
+            compute_month_days_cached.cache_clear()
+        except Exception as exc:
+            ctx = _admin_manage_ctx(request, error=f"Backup restore failed: {exc}")
+            return templates.TemplateResponse(request, "admin_manage.html", ctx, status_code=400)
+        summary = (
+            f"devotees={counts.get('devotees', 0)}, "
+            f"overrides={counts.get('date_overrides', 0)}, "
+            f"settings={counts.get('settings', 0)}, "
+            f"admins={counts.get('admins', 0)}"
+        )
+        return RedirectResponse(
+            url=f"/admin/manage?{urlencode({'msg': 'backup_restored', 'restored': summary})}",
+            status_code=303,
+        )
 
     return app
 

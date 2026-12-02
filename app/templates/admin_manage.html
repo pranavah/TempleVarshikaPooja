@@ -1,0 +1,280 @@
+{% extends "base.html" %}
+{% block content %}
+{% if msg == 'calendars_saved' %}
+  <div class="alert alert-success">Calendar availability settings updated.</div>
+{% elif msg == 'festival_added' %}
+  <div class="alert alert-success">Custom festival added and enabled across Panchanga Explorer &amp; Pooja Entry.</div>
+{% elif msg == 'festival_disabled' %}
+  <div class="alert alert-warning">Festival removed from active view and kept in the <strong>Disabled Festivals</strong> list below so it can be restored anytime.</div>
+{% elif msg == 'festival_enabled' %}
+  <div class="alert alert-success">Festival re-enabled and restored to active Panchanga calculations.</div>
+{% elif msg == 'backup_restored' %}
+  <div class="alert alert-success">
+    Encrypted backup decrypted and restored cleanly
+    ({{ restored_info }}).
+  </div>
+{% endif %}
+{% if error %}
+  <div class="alert alert-danger">{{ error }}</div>
+{% endif %}
+
+<!-- 1. Enable / Disable Calendars -->
+<div class="card">
+  <div class="card-header">
+    <h2>Enable / Disable Calendars</h2>
+    <span class="small-muted">Controls which calendars appear on New Pooja Entry</span>
+  </div>
+  <p class="small-muted">
+    Uncheck any calendar rule you want to disable from new devotee registrations. Existing devotee records remain intact.
+  </p>
+  <form method="post" action="/admin/calendars">
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:8px; margin-bottom:14px;">
+      {% for cal in all_calendars_status %}
+        <label style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; background:var(--surface-alt); border:1px solid var(--border); border-radius:8px; font-weight:500;">
+          <span style="display:flex; align-items:center; gap:8px;">
+            <input type="checkbox" name="enabled_calendars" value="{{ cal.value }}" {% if cal.enabled %}checked{% endif %} />
+            <span>{{ cal.label }}</span>
+          </span>
+          {% if cal.enabled %}
+            <span class="badge badge-success">Enabled</span>
+          {% else %}
+            <span class="badge badge-warning">Disabled</span>
+          {% endif %}
+        </label>
+      {% endfor %}
+    </div>
+    <button type="submit" class="btn btn-primary">Save Calendar Configuration</button>
+  </form>
+</div>
+
+<!-- 2. Add Custom Festival -->
+<div class="card">
+  <div class="card-header">
+    <h2>Add Custom Festival / Observance</h2>
+    <span class="small-muted">Evaluated in Panchanga Explorer &amp; Specific Festival Day entries</span>
+  </div>
+  <form method="post" action="/admin/festivals/add">
+    <div class="form-grid">
+      <div class="form-group">
+        <label for="fest_label">Festival / Utsava Name *</label>
+        <input type="text" id="fest_label" name="label" required placeholder="e.g., Laksha Deepotsava" />
+      </div>
+      <div class="form-group">
+        <label for="fest_rule_type">Date Calculation Type</label>
+        <select id="fest_rule_type" name="rule_type" onchange="updateCustomFestivalFields()">
+          <option value="lunar_tithi">Amavasyanta Lunar Month + Paksha + Tithi</option>
+          <option value="lunar_nakshatra">Amavasyanta Lunar Month + Nakshatra</option>
+          <option value="solar_date">Solar Month + Solar Date (Tedi)</option>
+          <option value="gregorian_date">Gregorian Month + Day</option>
+        </select>
+      </div>
+      <div class="form-group" id="cf_grp_lunar_month">
+        <label for="cf_lunar_month">{{ t('lunar_month') }}</label>
+        <select id="cf_lunar_month" name="lunar_month">
+          {% for m in lunar_months %}
+            <option value="{{ m.value }}">{{ m.value }}. {{ m.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group" id="cf_grp_paksha">
+        <label for="cf_paksha">{{ t('paksha') }}</label>
+        <select id="cf_paksha" name="paksha">
+          <option value="shukla">Shukla Paksha</option>
+          <option value="krishna">Krishna Paksha</option>
+          <option value="any">Any Paksha (Nakshatra only)</option>
+        </select>
+      </div>
+      <div class="form-group" id="cf_grp_tithi">
+        <label for="cf_tithi">{{ t('tithi') }}</label>
+        <select id="cf_tithi" name="tithi">
+          {% for ti in tithis %}
+            <option value="{{ ti.value }}">{{ ti.value }}. {{ ti.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group hidden" id="cf_grp_nakshatra">
+        <label for="cf_nakshatra">{{ t('nakshatra') }}</label>
+        <select id="cf_nakshatra" name="nakshatra">
+          {% for nk in nakshatras %}
+            <option value="{{ nk.value }}">{{ nk.value }}. {{ nk.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group hidden" id="cf_grp_solar_month">
+        <label for="cf_solar_month">{{ t('solar_month') }}</label>
+        <select id="cf_solar_month" name="solar_month">
+          {% for m in solar_months %}
+            <option value="{{ m.value }}">{{ m.value }}. {{ m.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group hidden" id="cf_grp_solar_tedi">
+        <label for="cf_solar_tedi">{{ t('solar_tedi') }}</label>
+        <input type="number" id="cf_solar_tedi" name="solar_tedi" min="1" max="32" value="1" />
+      </div>
+      <div class="form-group hidden" id="cf_grp_gregorian_month">
+        <label for="cf_gregorian_month">{{ t('gregorian_month') }}</label>
+        <select id="cf_gregorian_month" name="gregorian_month">
+          {% for m in gregorian_months %}
+            <option value="{{ m.value }}">{{ m.value }}. {{ m.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group hidden" id="cf_grp_gregorian_day">
+        <label for="cf_gregorian_day">{{ t('gregorian_day') }}</label>
+        <input type="number" id="cf_gregorian_day" name="gregorian_day" min="1" max="31" value="1" />
+      </div>
+      <div class="form-group" id="cf_grp_kala">
+        <label for="cf_kala">Vyapti Kala (Dharma / Nirnaya Sindhu)</label>
+        <select id="cf_kala" name="kala">
+          {% for kv, kl in kala_options %}
+            <option value="{{ kv }}">{{ kl }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div style="margin-top:12px;">
+      <button type="submit" class="btn btn-primary">+ Add Festival</button>
+    </div>
+  </form>
+</div>
+
+<!-- 3. Active & Disabled Festivals -->
+<div class="card">
+  <div class="card-header">
+    <h2>Active Festivals ({{ enabled_festivals | length }})</h2>
+    <span class="small-muted">Removing a festival moves it to Disabled state (can be restored anytime)</span>
+  </div>
+  <div class="table-wrap" style="max-height: 360px; overflow-y: auto; margin-bottom: 18px;">
+    <table>
+      <thead>
+        <tr>
+          <th>Festival Name</th>
+          <th>Source</th>
+          <th>Rule / Calculation</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for f in enabled_festivals %}
+          <tr>
+            <td><strong>{{ f.label }}</strong> <div class="small-muted"><code>{{ f.key }}</code></div></td>
+            <td>
+              {% if f.source == 'custom' %}
+                <span class="badge badge-info">Custom</span>
+              {% else %}
+                <span class="badge badge-success">Built-in</span>
+              {% endif %}
+            </td>
+            <td>{{ f.rule_summary }}</td>
+            <td>
+              <form method="post" action="/admin/festivals/toggle" style="display:inline;">
+                <input type="hidden" name="festival_key" value="{{ f.key }}" />
+                <input type="hidden" name="action" value="disable" />
+                <button type="submit" class="btn btn-sm btn-secondary">Remove (Disable)</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <h3 style="color: var(--warning, #9a6700);">Disabled / Removed Festivals ({{ disabled_festivals_list | length }})</h3>
+  {% if disabled_festivals_list %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Festival Name</th>
+            <th>Source</th>
+            <th>Rule / Calculation</th>
+            <th>Status &amp; Restore</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for f in disabled_festivals_list %}
+            <tr class="row-doubt">
+              <td><strong>{{ f.label }}</strong> <div class="small-muted"><code>{{ f.key }}</code></div></td>
+              <td>{{ f.source | capitalize }}</td>
+              <td>{{ f.rule_summary }}</td>
+              <td>
+                <span class="badge badge-warning">Disabled</span>
+                <form method="post" action="/admin/festivals/toggle" style="display:inline; margin-left:8px;">
+                  <input type="hidden" name="festival_key" value="{{ f.key }}" />
+                  <input type="hidden" name="action" value="enable" />
+                  <button type="submit" class="btn btn-sm btn-primary">Restore / Enable</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="small-muted">No disabled festivals. Any built-in or custom festival you remove will stay listed here in a disabled state.</p>
+  {% endif %}
+</div>
+
+<!-- 4. Encrypted Database & Settings Export / Import -->
+<div class="card">
+  <div class="card-header">
+    <h2>Encrypted Database &amp; Settings Backup / Restore</h2>
+    <span class="badge badge-info">AES/CTR-XOR + HMAC-SHA256 Authenticated Encryption</span>
+  </div>
+  <p class="small-muted">
+    Exports all collections (<code>devotees</code>, <code>date_overrides</code>, <code>settings</code> including calendars, custom/disabled festivals, SMTP &amp; OAuth config, and <code>admins</code>) as an encrypted <code>.tvpbak</code> file.
+  </p>
+
+  <div class="grid grid-2" style="gap: 20px; margin-top: 12px;">
+    <form method="post" action="/admin/backup/export" style="padding:14px; background:var(--surface-alt); border:1px solid var(--border); border-radius:8px;">
+      <h3 style="margin-top:0; color:var(--primary);">Export Encrypted Backup</h3>
+      <div class="form-group">
+        <label for="export_passphrase">Backup Encryption Passphrase (Optional)</label>
+        <input type="password" id="export_passphrase" name="passphrase" placeholder="Leave blank to encrypt with server SECRET_KEY" />
+        <span class="small-muted">Recommended if you plan to restore this backup onto another server with a different SECRET_KEY.</span>
+      </div>
+      <div style="margin-top: 12px;">
+        <button type="submit" class="btn btn-primary">Download Encrypted Backup (.tvpbak)</button>
+      </div>
+    </form>
+
+    <form method="post" action="/admin/backup/import" enctype="multipart/form-data" style="padding:14px; background:var(--surface-alt); border:1px solid var(--border); border-radius:8px;">
+      <h3 style="margin-top:0; color:var(--primary);">Import / Restore Encrypted Backup</h3>
+      <div class="form-group">
+        <label for="backup_file">Select Encrypted Backup File (<code>.tvpbak</code>) *</label>
+        <input type="file" id="backup_file" name="backup_file" accept=".tvpbak,.json" required />
+      </div>
+      <div class="form-group" style="margin-top: 10px;">
+        <label for="import_passphrase">Decryption Passphrase (if used during export)</label>
+        <input type="password" id="import_passphrase" name="passphrase" placeholder="Leave blank if exported without passphrase" />
+      </div>
+      <div style="margin-top: 12px;">
+        <button type="submit" class="btn btn-accent">Decrypt &amp; Restore Database + Settings</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+function updateCustomFestivalFields() {
+  var rt = document.getElementById("fest_rule_type").value;
+  var toggle = function (id, show) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    if (show) el.classList.remove("hidden");
+    else el.classList.add("hidden");
+  };
+  toggle("cf_grp_lunar_month", rt === "lunar_tithi" || rt === "lunar_nakshatra");
+  toggle("cf_grp_paksha", rt === "lunar_tithi" || rt === "lunar_nakshatra");
+  toggle("cf_grp_tithi", rt === "lunar_tithi");
+  toggle("cf_grp_nakshatra", rt === "lunar_nakshatra");
+  toggle("cf_grp_kala", rt === "lunar_tithi" || rt === "lunar_nakshatra");
+  toggle("cf_grp_solar_month", rt === "solar_date");
+  toggle("cf_grp_solar_tedi", rt === "solar_date");
+  toggle("cf_grp_gregorian_month", rt === "gregorian_date");
+  toggle("cf_grp_gregorian_day", rt === "gregorian_date");
+}
+document.addEventListener("DOMContentLoaded", updateCustomFestivalFields);
+</script>
+{% endblock %}

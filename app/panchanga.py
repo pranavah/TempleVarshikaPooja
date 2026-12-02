@@ -601,7 +601,11 @@ def _target_months_for_scope(rule: dict[str, Any], scope: str) -> set[int]:
     return set()
 
 
-def summarize_rule(rule: dict[str, Any], lang: str = "en") -> str:
+def summarize_rule(
+    rule: dict[str, Any],
+    lang: str = "en",
+    custom_festivals: list[dict[str, Any]] | None = None,
+) -> str:
     """Human-readable summary of a devotee's pooja schedule rule."""
     cal = rule.get("calendar_type", "gregorian_date")
     freq = rule.get("frequency", "yearly")
@@ -710,7 +714,11 @@ def summarize_rule(rule: dict[str, Any], lang: str = "en") -> str:
     if cal == "festival":
         from app.festivals import get_festival_label
 
-        return f"Festival Day: {get_festival_label(str(rule.get('festival_key') or ''))}"
+        f_key = str(rule.get("festival_key") or "")
+        lbl = get_festival_label(f_key, custom_festivals=custom_festivals)
+        if lbl == f_key and rule.get("festival_label"):
+            lbl = str(rule["festival_label"])
+        return f"Festival Day: {lbl}"
 
     return f"{cal} ({freq})"
 
@@ -1641,6 +1649,8 @@ def resolve_rule_for_month(
     month: int,
     loc: TempleLocation,
     lang: str = "en",
+    custom_festivals: list[dict[str, Any]] | None = None,
+    disabled_festivals: list[str] | None = None,
 ) -> list[ComputedOccurrence]:
     """Compute all Gregorian dates (yyyy-MM-dd) in (year, month) matching the devotee's pooja rule."""
     cal_type = rule.get("calendar_type", "gregorian_date")
@@ -1773,7 +1783,14 @@ def resolve_rule_for_month(
         from app.festivals import resolve_festival_dates_for_month
 
         f_key = str(rule.get("festival_key") or "").strip()
-        matched_dates = resolve_festival_dates_for_month(f_key, year, month, loc)
+        matched_dates = resolve_festival_dates_for_month(
+            f_key,
+            year,
+            month,
+            loc,
+            custom_festivals=custom_festivals,
+            disabled_festivals=disabled_festivals,
+        )
         day_map = {d.gregorian_date.strftime("%Y-%m-%d"): d for d in month_days}
         occurrences = []
         for k, d_str in enumerate(matched_dates, start=1):
@@ -1784,7 +1801,7 @@ def resolve_rule_for_month(
                     date_str=d_str,
                     has_doubt=False,
                     panchanga_details=format_day_panchanga(d_obj, loc, lang) if d_obj else "",
-                    rule_summary=summarize_rule(rule, lang),
+                    rule_summary=summarize_rule(rule, lang, custom_festivals=custom_festivals),
                 )
             )
         return occurrences

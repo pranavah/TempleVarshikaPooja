@@ -121,7 +121,7 @@
       <div class="form-group" style="grid-column: span 2;">
         <label for="calendar_type">{{ t('calendar_type') }}</label>
         <select id="calendar_type" name="calendar_type">
-          {% for ct in calendar_types %}
+          {% for ct in (form_calendar_types | default(calendar_types)) %}
             <option value="{{ ct.value }}" {% if (sched.get('calendar_type') or 'lunar_tithi') == ct.value %}selected{% endif %}>{{ ct.label }}</option>
           {% endfor %}
         </select>
