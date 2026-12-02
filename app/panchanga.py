@@ -787,6 +787,27 @@ def _build_option(day: DayPanchanga, loc: TempleLocation, lang: str, extra: str 
     return DateOption(date_str=d_str, label=f"{d_str} ({wd})", details=details)
 
 
+def _expand_doubt_option_indices(
+    option_indices: list[int],
+    primary_idx: int,
+    total_len: int,
+    *,
+    is_kshaya: bool = False,
+    preserve_primary_first: bool = False,
+) -> list[int]:
+    """Ensure non-Kshaya doubt options include both previous and next days."""
+    indices = list(option_indices)
+    if not is_kshaya:
+        for adj in (primary_idx - 1, primary_idx, primary_idx + 1):
+            if 0 <= adj < total_len and adj not in indices:
+                indices.append(adj)
+    indices = sorted({i for i in indices if 0 <= i < total_len})
+    if preserve_primary_first and primary_idx in indices:
+        indices.remove(primary_idx)
+        indices.insert(0, primary_idx)
+    return indices
+
+
 def _resolve_sunrise_element_clusters(
     all_days: list[DayPanchanga],
     target_year: int,
@@ -938,9 +959,18 @@ def _resolve_sunrise_element_clusters(
         first = clusters[0]
         combined_option_indices: list[int] = []
         for c in clusters:
-            for oi in c["option_indices"]:
+            expanded = _expand_doubt_option_indices(
+                c["option_indices"],
+                c["primary_idx"],
+                len(all_days),
+                is_kshaya=bool(c.get("kshaya")),
+            )
+            for oi in expanded:
                 if oi not in combined_option_indices:
                     combined_option_indices.append(oi)
+        if first["primary_idx"] in combined_option_indices:
+            combined_option_indices.remove(first["primary_idx"])
+        combined_option_indices.insert(0, first["primary_idx"])
         reasons = list(first["reasons"])
         second_date = all_days[clusters[1]["primary_idx"]].gregorian_date.strftime("%Y-%m-%d")
         reasons.insert(
@@ -966,7 +996,17 @@ def _resolve_sunrise_element_clusters(
     for k, c in enumerate(clusters, start=1):
         p_day = all_days[c["primary_idx"]]
         has_doubt = len(c["reasons"]) > 0 or len(c["option_indices"]) > 1
-        opts = [_build_option(all_days[oi], loc, lang) for oi in c["option_indices"]] if has_doubt else []
+        opt_indices = (
+            _expand_doubt_option_indices(
+                c["option_indices"],
+                c["primary_idx"],
+                len(all_days),
+                is_kshaya=bool(c.get("kshaya")),
+            )
+            if has_doubt
+            else []
+        )
+        opts = [_build_option(all_days[oi], loc, lang) for oi in opt_indices] if has_doubt else []
         occurrences.append(
             ComputedOccurrence(
                 occurrence_key=str(k),
@@ -1041,7 +1081,7 @@ def _resolve_sankashta_chaturthi(
                     if (idx + 1) not in opt_indices:
                         opt_indices.append(idx + 1)
 
-            clusters.append({"primary_idx": idx, "option_indices": opt_indices, "reasons": reasons})
+            clusters.append({"primary_idx": idx, "option_indices": opt_indices, "reasons": reasons, "kshaya": False})
 
         elif mr_val == 18 and idx + 1 < len(all_days):
             nd = all_days[idx + 1]
@@ -1055,6 +1095,7 @@ def _resolve_sankashta_chaturthi(
                     "reasons": [
                         f"Kshaya at moonrise (Krishna Chaturthi active {_fmt_jd_time(t_s, loc.timezone)} to {_fmt_jd_time(t_e, loc.timezone)})"
                     ],
+                    "kshaya": True,
                 })
 
     if not clusters:
@@ -1065,9 +1106,18 @@ def _resolve_sankashta_chaturthi(
         first = clusters[0]
         combined_opts: list[int] = []
         for c in clusters:
-            for oi in c["option_indices"]:
+            expanded = _expand_doubt_option_indices(
+                c["option_indices"],
+                c["primary_idx"],
+                len(all_days),
+                is_kshaya=bool(c.get("kshaya")),
+            )
+            for oi in expanded:
                 if oi not in combined_opts:
                     combined_opts.append(oi)
+        if first["primary_idx"] in combined_opts:
+            combined_opts.remove(first["primary_idx"])
+        combined_opts.insert(0, first["primary_idx"])
         reasons = list(first["reasons"])
         second_date = all_days[clusters[1]["primary_idx"]].gregorian_date.strftime("%Y-%m-%d")
         reasons.insert(0, f"Occurs {len(clusters)} times; 1st selected, also on {second_date}")
@@ -1096,6 +1146,16 @@ def _resolve_sankashta_chaturthi(
     for k, c in enumerate(clusters, start=1):
         p_day = all_days[c["primary_idx"]]
         has_doubt = len(c["reasons"]) > 0 or len(c["option_indices"]) > 1
+        opt_indices = (
+            _expand_doubt_option_indices(
+                c["option_indices"],
+                c["primary_idx"],
+                len(all_days),
+                is_kshaya=bool(c.get("kshaya")),
+            )
+            if has_doubt
+            else []
+        )
         opts = (
             [
                 _build_option(
@@ -1104,7 +1164,7 @@ def _resolve_sankashta_chaturthi(
                     lang,
                     extra=f"Moonrise {all_days[oi].moonrise_ist or 'N/A'}",
                 )
-                for oi in c["option_indices"]
+                for oi in opt_indices
             ]
             if has_doubt
             else []
@@ -1198,6 +1258,7 @@ def _resolve_purnima_satyanarayana(
                 "primary_idx": primary_idx,
                 "option_indices": group,
                 "reasons": reasons,
+                "kshaya": False,
             })
         elif day.tithi_30 == 14 and idx + 1 < len(all_days) and all_days[idx + 1].tithi_30 == 16:
             # Rare Kshaya Purnima
@@ -1209,12 +1270,23 @@ def _resolve_purnima_satyanarayana(
                 "reasons": [
                     f"Kshaya Purnima ({_fmt_jd_time(t_s, loc.timezone)} to {_fmt_jd_time(t_e, loc.timezone)})"
                 ],
+                "kshaya": True,
             })
 
     occurrences: list[ComputedOccurrence] = []
     for k, c in enumerate(clusters, start=1):
         p_day = all_days[c["primary_idx"]]
         has_doubt = len(c["reasons"]) > 0 or len(c["option_indices"]) > 1
+        opt_indices = (
+            _expand_doubt_option_indices(
+                c["option_indices"],
+                c["primary_idx"],
+                len(all_days),
+                is_kshaya=bool(c.get("kshaya")),
+            )
+            if has_doubt
+            else []
+        )
         opts = (
             [
                 _build_option(
@@ -1223,7 +1295,7 @@ def _resolve_purnima_satyanarayana(
                     lang,
                     extra=f"Sunset {all_days[oi].sunset_ist} ({label_tithi(all_days[oi].sunset_paksha, all_days[oi].sunset_tithi_15, lang)})",
                 )
-                for oi in c["option_indices"]
+                for oi in opt_indices
             ]
             if has_doubt
             else []
@@ -1359,6 +1431,16 @@ def _resolve_pradosha_pooja(
     for k, c in enumerate(clusters, start=1):
         p_day = all_days[c["primary_idx"]]
         has_doubt = len(c["reasons"]) > 0 or len(c["option_indices"]) > 1
+        opt_indices = (
+            _expand_doubt_option_indices(
+                c["option_indices"],
+                c["primary_idx"],
+                len(all_days),
+                is_kshaya=False,
+            )
+            if has_doubt
+            else []
+        )
         opts = (
             [
                 _build_option(
@@ -1367,7 +1449,7 @@ def _resolve_pradosha_pooja(
                     lang,
                     extra=f"Sunset {all_days[oi].sunset_ist} ({label_paksha(all_days[oi].sunset_paksha, lang)} {label_tithi(all_days[oi].sunset_paksha, all_days[oi].sunset_tithi_15, lang)})",
                 )
-                for oi in c["option_indices"]
+                for oi in opt_indices
             ]
             if has_doubt
             else []
@@ -1692,14 +1774,18 @@ def resolve_rule_for_month(
             ]
         # Overflow day (e.g. Feb 29 in non-leap year, or 30th in Feb)
         last_day = month_days[-1]
-        opts = [
-            _build_option(last_day, loc, lang, extra="Last day of month"),
-        ]
-        if month == 2 and target_day == 29:
-            # March 1 option
-            mar_1_candidates = [d for d in all_days if d.gregorian_date == date(year, 3, 1)]
-            if mar_1_candidates:
-                opts.append(_build_option(mar_1_candidates[0], loc, lang, extra="Next day (Mar 1)"))
+        last_idx = next(
+            (i for i, d in enumerate(all_days) if d.gregorian_date == last_day.gregorian_date),
+            None,
+        )
+        opts: list[DateOption] = []
+        if last_idx is not None and last_idx - 1 >= 0:
+            opts.append(_build_option(all_days[last_idx - 1], loc, lang, extra="Previous day"))
+        opts.append(_build_option(last_day, loc, lang, extra="Last day of month"))
+        if last_idx is not None and last_idx + 1 < len(all_days):
+            next_d = all_days[last_idx + 1]
+            next_lbl = next_d.gregorian_date.strftime("%b %d").replace(" 0", " ")
+            opts.append(_build_option(next_d, loc, lang, extra=f"Next day ({next_lbl})"))
         opts.append(DateOption(date_str="SKIP", label="Skip this month", details="No pooja in this month"))
         return [
             ComputedOccurrence(

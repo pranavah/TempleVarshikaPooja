@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 import re
 
 from app.panchanga import (
@@ -526,3 +526,53 @@ def test_weekly_multiple_months_selection() -> None:
             solar_dates.append(o.date_str)
             assert date.fromisoformat(o.date_str).weekday() == 6
     assert len(solar_dates) == 3
+
+
+def test_doubt_options_include_both_previous_and_next_days() -> None:
+    # 1) Gregorian Feb 30 overflow: includes Feb 27 (prev), Feb 28 (last), Mar 1 (next), and SKIP
+    res_feb = resolve_rule_for_month(
+        {
+            "calendar_type": "gregorian_date",
+            "frequency": "monthly",
+            "gregorian_month": 2,
+            "gregorian_day": 30,
+        },
+        2026,
+        2,
+        LOC,
+    )
+    assert len(res_feb) == 1
+    assert res_feb[0].has_doubt is True
+    feb_opt_dates = [o.date_str for o in res_feb[0].options]
+    assert "2026-02-27" in feb_opt_dates
+    assert "2026-02-28" in feb_opt_dates
+    assert "2026-03-01" in feb_opt_dates
+    assert "SKIP" in feb_opt_dates
+
+    # 2) Any non-Kshaya Panchanga boundary / vriddhi / adhika doubt includes BOTH prev day and next day
+    boundary_checked = 0
+    for lm in range(1, 13):
+        for paksha in ("shukla", "krishna"):
+            for tithi in range(1, 16):
+                rule = {
+                    "calendar_type": "lunar_tithi",
+                    "frequency": "yearly",
+                    "lunar_month": lm,
+                    "paksha": paksha,
+                    "tithi": tithi,
+                    "adhika_preference": "nija",
+                }
+                for m in range(1, 13):
+                    for occ in resolve_rule_for_month(rule, 2026, m, LOC):
+                        if occ.has_doubt and "Kshaya" not in occ.doubt_reason and occ.date_str:
+                            d_cur = date.fromisoformat(occ.date_str)
+                            d_prev = (d_cur - timedelta(days=1)).isoformat()
+                            d_next = (d_cur + timedelta(days=1)).isoformat()
+                            opt_dates = {o.date_str for o in occ.options}
+                            assert d_prev in opt_dates, f"Missing prev day {d_prev} for {occ}"
+                            assert occ.date_str in opt_dates
+                            assert d_next in opt_dates, f"Missing next day {d_next} for {occ}"
+                            boundary_checked += 1
+                            if boundary_checked >= 10:
+                                return
+    assert boundary_checked >= 1

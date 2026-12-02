@@ -87,7 +87,7 @@
                 {% endif %}
               </td>
               <td style="white-space: nowrap;">
-                <a href="/devotees/{{ d.id }}/edit" class="btn btn-sm btn-secondary">{% if admin %}Edit{% else %}Edit (Login){% endif %}</a>
+                <a href="/devotees/{{ d.id }}/edit{% if q or selected_cal_type %}?{% if q %}q={{ q | urlencode }}{% endif %}{% if q and selected_cal_type %}&amp;{% endif %}{% if selected_cal_type %}calendar_type={{ selected_cal_type | urlencode }}{% endif %}{% endif %}" class="btn btn-sm btn-secondary">{% if admin %}Edit{% else %}Edit (Login){% endif %}</a>
                 {% if admin %}
                   <form method="post" action="/devotees/{{ d.id }}/delete" style="display: inline;" onsubmit="return confirm('Delete this devotee registration?');">
                     <button type="submit" class="btn btn-sm btn-danger">Delete</button>

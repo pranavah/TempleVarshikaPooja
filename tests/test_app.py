@@ -418,3 +418,414 @@ def test_weekly_multi_month_devotee_form_and_preview(tmp_path: Path) -> None:
     rep_nov = client.get("/reports?year=2026&month=11")
     assert "Kartika Sankashta Devotee" in rep_nov.text
     assert "2026-11-27" in rep_nov.text
+
+
+def test_edit_devotee_save_and_cancel_prev_next_navigation(tmp_path: Path) -> None:
+    cfg = AppConfig(
+        app_name="Test Temple App",
+        secret_key="test-secret-key",
+        mongodb_uri="mongodb://invalid:27017",
+        mongodb_db="test_db",
+        use_mock_fallback=True,
+        mock_data_file=tmp_path / "test_nav_db.json",
+        default_admin_username="admin",
+        default_admin_password="secret123",
+        default_temple_name="Sri Test Temple",
+        default_temple_name_kn="ಶ್ರೀ ಪರೀಕ್ಷಾ ದೇವಸ್ಥಾನ",
+        default_temple_name_sa="श्री परीक्षा मन्दिरम्",
+        default_organization_type="trust",
+        default_organization_name="",
+        default_temple_address="",
+        default_temple_phone="",
+        default_temple_email="",
+        default_city="Mysuru",
+        default_latitude=12.2958,
+        default_longitude=76.6394,
+        default_elevation=760.0,
+        default_timezone="Asia/Kolkata",
+        default_ayanamsa="lahiri",
+        default_solar_rule="sunset",
+    )
+    db = DatabaseManager(cfg, force_mock=True)
+    app = create_app(config=cfg, db_manager=db)
+    client = TestClient(app)
+
+    res_login = client.post(
+        "/login",
+        data={"username": "admin", "password": "secret123", "next": "/"},
+        follow_redirects=False,
+    )
+    assert res_login.status_code == 303
+
+    # Create 3 devotees sequentially.
+    for idx in (1, 2, 3):
+        r = client.post(
+            "/devotees/new",
+            data={
+                "name": f"Devotee Nav {idx}",
+                "phone": f"990000000{idx}",
+                "pooja_name": f"Archana {idx}",
+                "calendar_type": "gregorian_date",
+                "frequency": "yearly",
+                "gregorian_month": "12",
+                "gregorian_day": str(idx),
+                "active": "on",
+            },
+            follow_redirects=False,
+        )
+        assert r.status_code == 303
+
+    ordered = db.list_devotees()
+    assert len(ordered) == 3
+    first_id, mid_id, last_id = ordered[0]["id"], ordered[1]["id"], ordered[2]["id"]
+
+    # First entry: previous options disabled, next options point to mid_id.
+    first_html = client.get(f"/devotees/{first_id}/edit").text
+    assert "Entry 1 of 3" in first_html
+    assert "Save &amp; Previous" in first_html
+    assert "Save &amp; Next" in first_html
+    assert "Cancel &amp; Previous" in first_html
+    assert "Cancel &amp; Next" in first_html
+    assert f'/devotees/{mid_id}/edit' in first_html
+
+    # Middle entry: Save & Next updates middle entry and redirects to last_id.
+    res_save_next = client.post(
+        f"/devotees/{mid_id}/edit",
+        data={
+            "name": "Devotee Nav Middle Updated",
+            "phone": "9900000002",
+            "pooja_name": "Archana 2",
+            "calendar_type": "gregorian_date",
+            "frequency": "yearly",
+            "gregorian_month": "12",
+            "gregorian_day": "2",
+            "active": "on",
+            "nav_action": "save_next",
+        },
+        follow_redirects=False,
+    )
+    assert res_save_next.status_code == 303
+    loc_next = res_save_next.headers["location"]
+    assert f"/devotees/{last_id}/edit" in loc_next
+    assert "msg=updated" in loc_next
+    assert db.get_devotee(mid_id)["name"] == "Devotee Nav Middle Updated"
+
+    # Follow redirect to last_id: shows updated banner & Cancel & Previous links to mid_id.
+    last_html = client.get(loc_next).text
+    assert "Entry 3 of 3" in last_html
+    assert "Devotee registration updated successfully." in last_html
+    assert f"/devotees/{mid_id}/edit" in last_html
+
+    # Last entry: Save & Previous updates last_id and redirects to mid_id.
+    res_save_prev = client.post(
+        f"/devotees/{last_id}/edit",
+        data={
+            "name": "Devotee Nav Last Updated",
+            "phone": "9900000003",
+            "pooja_name": "Archana 3",
+            "calendar_type": "gregorian_date",
+            "frequency": "yearly",
+            "gregorian_month": "12",
+            "gregorian_day": "3",
+            "active": "on",
+            "nav_action": "save_prev",
+        },
+        follow_redirects=False,
+    )
+    assert res_save_prev.status_code == 303
+    assert f"/devotees/{mid_id}/edit" in res_save_prev.headers["location"]
+    assert db.get_devotee(last_id)["name"] == "Devotee Nav Last Updated"
+
+    # Regular Save redirects back to /devotees?msg=updated (preserving filter q).
+    filtered_edit_html = client.get(f"/devotees/{mid_id}/edit?q=Nav").text
+    assert f"/devotees/{first_id}/edit?q=Nav" in filtered_edit_html
+    assert f"/devotees/{last_id}/edit?q=Nav" in filtered_edit_html
+
+    res_save_only = client.post(
+        f"/devotees/{mid_id}/edit",
+        data={
+            "name": "Devotee Nav Middle Final",
+            "phone": "9900000002",
+            "pooja_name": "Archana 2",
+            "calendar_type": "gregorian_date",
+            "frequency": "yearly",
+            "gregorian_month": "12",
+            "gregorian_day": "2",
+            "active": "on",
+            "nav_action": "save",
+            "_list_q": "Nav",
+        },
+        follow_redirects=False,
+    )
+    assert res_save_only.status_code == 303
+    assert "/devotees?msg=updated&q=Nav" in res_save_only.headers["location"]
+    assert db.get_devotee(mid_id)["name"] == "Devotee Nav Middle Final"
+
+    # When on last entry, Save & Next falls back cleanly to devotee directory.
+    res_last_next = client.post(
+        f"/devotees/{last_id}/edit",
+        data={
+            "name": "Devotee Nav Last Final",
+            "phone": "9900000003",
+            "pooja_name": "Archana 3",
+            "calendar_type": "gregorian_date",
+            "frequency": "yearly",
+            "gregorian_month": "12",
+            "gregorian_day": "3",
+            "active": "on",
+            "nav_action": "save_next",
+        },
+        follow_redirects=False,
+    )
+    assert res_last_next.status_code == 303
+    assert res_last_next.headers["location"] == "/devotees?msg=updated"
+
+
+def test_reports_ajax_resolve_and_confirmed_edit_toggle(tmp_path: Path) -> None:
+    cfg = AppConfig(
+        app_name="Test Temple App",
+        secret_key="test-secret-key",
+        mongodb_uri="mongodb://invalid:27017",
+        mongodb_db="test_db",
+        use_mock_fallback=True,
+        mock_data_file=tmp_path / "test_reports_ajax.json",
+        default_admin_username="admin",
+        default_admin_password="secret123",
+        default_temple_name="Sri Test Temple",
+        default_temple_name_kn="ಶ್ರೀ ಪರೀಕ್ಷಾ ದೇವಸ್ಥಾನ",
+        default_temple_name_sa="श्री परीक्षा मन्दिरम्",
+        default_organization_type="trust",
+        default_organization_name="",
+        default_temple_address="",
+        default_temple_phone="",
+        default_temple_email="",
+        default_city="Mysuru",
+        default_latitude=12.2958,
+        default_longitude=76.6394,
+        default_elevation=760.0,
+        default_timezone="Asia/Kolkata",
+        default_ayanamsa="lahiri",
+        default_solar_rule="sunset",
+    )
+    db = DatabaseManager(cfg, force_mock=True)
+    app = create_app(config=cfg, db_manager=db)
+    client = TestClient(app)
+
+    # Unauthenticated AJAX resolve gets 401 JSON (not HTML redirect).
+    unauth = client.post(
+        "/reports/resolve",
+        data={
+            "devotee_id": "missing",
+            "year": "2026",
+            "month": "2",
+            "occurrence_key": "1",
+            "selected_date": "2026-02-28",
+        },
+        headers={"Accept": "application/json", "X-Requested-With": "fetch"},
+    )
+    assert unauth.status_code == 401
+    assert unauth.json()["ok"] is False
+
+    res_login = client.post(
+        "/login",
+        data={"username": "admin", "password": "secret123", "next": "/"},
+        follow_redirects=False,
+    )
+    assert res_login.status_code == 303
+
+    # Add two devotees with Feb 30th doubt so both need Admin Decision in Feb 2026.
+    for idx in (1, 2):
+        r = client.post(
+            "/devotees/new",
+            data={
+                "name": f"Feb30 Devotee {idx}",
+                "phone": f"991100000{idx}",
+                "pooja_name": "Masika Pooja",
+                "calendar_type": "gregorian_date",
+                "frequency": "monthly",
+                "gregorian_month": "2",
+                "gregorian_day": "30",
+                "active": "on",
+            },
+            follow_redirects=False,
+        )
+        assert r.status_code == 303
+
+    devs = db.list_devotees()
+    dev1_id, dev2_id = devs[0]["id"], devs[1]["id"]
+
+    # Pending report: both editors are visible (not hidden), Edit Decision buttons are hidden.
+    rep_before = client.get("/reports?year=2026&month=2").text
+    assert 'data-pending="true"' in rep_before
+    assert "js-confirmed-edit-bar hidden" in rep_before
+    assert 'doubt-box no-print js-decision-editor">' in rep_before
+
+    # Invalid custom date format over AJAX returns 400 JSON.
+    bad_ajax = client.post(
+        "/reports/resolve",
+        data={
+            "devotee_id": dev1_id,
+            "year": "2026",
+            "month": "2",
+            "occurrence_key": "1",
+            "selected_date": "CUSTOM",
+            "custom_date": "not-a-date",
+            "note": "bad",
+            "action": "save",
+        },
+        headers={"Accept": "application/json", "X-Requested-With": "fetch"},
+    )
+    assert bad_ajax.status_code == 400
+    assert bad_ajax.json()["ok"] is False
+
+    # Confirm dev1 via AJAX -> returns JSON without full-page redirect.
+    ok_ajax = client.post(
+        "/reports/resolve",
+        data={
+            "devotee_id": dev1_id,
+            "year": "2026",
+            "month": "2",
+            "occurrence_key": "1",
+            "selected_date": "2026-02-28",
+            "note": "Confirmed Feb last day",
+            "action": "save",
+        },
+        headers={"Accept": "application/json", "X-Requested-With": "fetch"},
+    )
+    assert ok_ajax.status_code == 200
+    payload = ok_ajax.json()
+    assert payload == {
+        "ok": True,
+        "action": "saved",
+        "final_date": "2026-02-28",
+        "resolved_by": "admin",
+        "note": "Confirmed Feb last day",
+        "updated_items": [{"devotee_id": dev1_id, "occurrence_key": "1"}],
+    }
+
+    # Subsequent /reports render: dev1 shows Edit Decision bar and hides select-date editor until Edit is clicked;
+    # dev2 stays pending with select-date editor visible.
+    rep_after = client.get("/reports?year=2026&month=2").text
+    assert f'id="report-row-{dev1_id}-1"' in rep_after
+    assert 'data-resolved="true"' in rep_after
+    assert 'js-confirmed-edit-bar"' in rep_after
+    assert 'doubt-box no-print js-decision-editor hidden"' in rep_after
+    assert 'Edit Decision</button>' in rep_after
+
+    # Clear dev1 decision via AJAX.
+    clr_ajax = client.post(
+        "/reports/resolve",
+        data={
+            "devotee_id": dev1_id,
+            "year": "2026",
+            "month": "2",
+            "occurrence_key": "1",
+            "selected_date": "2026-02-28",
+            "action": "clear",
+        },
+        headers={"Accept": "application/json", "X-Requested-With": "fetch"},
+    )
+    assert clr_ajax.status_code == 200
+    assert clr_ajax.json() == {"ok": True, "action": "cleared"}
+    assert db.get_overrides_for_month(2026, 2) == {}
+
+
+def test_reports_single_confirmation_for_same_day_pending_entries(tmp_path: Path) -> None:
+    cfg = AppConfig(
+        app_name="Test Temple App",
+        secret_key="test-secret-key",
+        mongodb_uri="mongodb://invalid:27017",
+        mongodb_db="test_db",
+        use_mock_fallback=True,
+        mock_data_file=tmp_path / "test_reports_bulk_same_day.json",
+        default_admin_username="admin",
+        default_admin_password="secret123",
+        default_temple_name="Sri Test Temple",
+        default_temple_name_kn="ಶ್ರೀ ಪರೀಕ್ಷಾ ದೇವಸ್ಥಾನ",
+        default_temple_name_sa="श्री परीक्षा मन्दिरम्",
+        default_organization_type="trust",
+        default_organization_name="",
+        default_temple_address="",
+        default_temple_phone="",
+        default_temple_email="",
+        default_city="Mysuru",
+        default_latitude=12.2958,
+        default_longitude=76.6394,
+        default_elevation=760.0,
+        default_timezone="Asia/Kolkata",
+        default_ayanamsa="lahiri",
+        default_solar_rule="sunset",
+    )
+    db = DatabaseManager(cfg, force_mock=True)
+    app = create_app(config=cfg, db_manager=db)
+    client = TestClient(app)
+
+    res_login = client.post(
+        "/login",
+        data={"username": "admin", "password": "secret123", "next": "/"},
+        follow_redirects=False,
+    )
+    assert res_login.status_code == 303
+
+    # Register 3 devotees all hitting the same Feb 30 doubt date (computed 2026-02-28)
+    for idx in (1, 2, 3):
+        r = client.post(
+            "/devotees/new",
+            data={
+                "name": f"SameDay Devotee {idx}",
+                "phone": f"992200000{idx}",
+                "pooja_name": f"SameDay Pooja {idx}",
+                "calendar_type": "gregorian_date",
+                "frequency": "monthly",
+                "gregorian_month": "2",
+                "gregorian_day": "30",
+                "active": "on",
+            },
+            follow_redirects=False,
+        )
+        assert r.status_code == 303
+
+    devs = db.list_devotees()
+    assert len(devs) == 3
+
+    rep_html = client.get("/reports?year=2026&month=2").text
+    assert "Confirm all 3 pending entries on 2026-02-28 together" in rep_html
+    assert 'name="apply_same_day" value="true" checked' in rep_html
+    # Both Previous Day (Feb 27) and Next Day (Mar 1) options are present in dropdown
+    assert 'value="2026-02-27"' in rep_html
+    assert 'value="2026-03-01"' in rep_html
+
+    # Confirm once from first devotee with apply_same_day=true -> confirms all 3 entries together
+    bulk_res = client.post(
+        "/reports/resolve",
+        data={
+            "devotee_id": devs[0]["id"],
+            "year": "2026",
+            "month": "2",
+            "occurrence_key": "1",
+            "selected_date": "2026-03-01",
+            "note": "Observed on Mar 1 for all 3",
+            "action": "save",
+            "apply_same_day": "true",
+        },
+        headers={"Accept": "application/json", "X-Requested-With": "fetch"},
+    )
+    assert bulk_res.status_code == 200
+    body = bulk_res.json()
+    assert body["ok"] is True
+    assert body["final_date"] == "2026-03-01"
+    assert len(body["updated_items"]) == 3
+    assert {item["devotee_id"] for item in body["updated_items"]} == {d["id"] for d in devs}
+
+    overrides = db.get_overrides_for_month(2026, 2)
+    assert len(overrides) == 3
+    for d in devs:
+        ov = overrides[(d["id"], "1")]
+        assert ov["selected_date"] == "2026-03-01"
+        assert ov["note"] == "Observed on Mar 1 for all 3"
+
+    # Re-render shows 0 pending, 3 resolved, and all select boxes hidden behind Edit Decision
+    rep_done = client.get("/reports?year=2026&month=2").text
+    assert '<strong id="report-needs-decision-count">0</strong>' in rep_done
+    assert '<strong id="report-resolved-count">3</strong>' in rep_done
+    assert 'Needs Admin Decision</span>' not in rep_done

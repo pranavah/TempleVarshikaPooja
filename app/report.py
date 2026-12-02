@@ -107,6 +107,16 @@ def generate_monthly_report(
 
     rows.sort(key=lambda r: (r["final_date"] or "9999-99-99", r["devotee_name"].lower()))
 
+    pending_by_date: dict[str, int] = {}
+    for r in rows:
+        if r["needs_decision"]:
+            c_date = r["computed_date"] or ""
+            if c_date:
+                pending_by_date[c_date] = pending_by_date.get(c_date, 0) + 1
+    for r in rows:
+        c_date = r["computed_date"] or ""
+        r["pending_same_day_count"] = pending_by_date.get(c_date, 0) if r["needs_decision"] else 0
+
     needs_decision_count = sum(1 for r in rows if r["needs_decision"])
     resolved_count = sum(1 for r in rows if r["is_resolved"]) + len(skipped_rows)
 

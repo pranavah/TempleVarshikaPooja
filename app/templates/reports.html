@@ -100,9 +100,11 @@
         {% if settings.get('temple_email') %}{{ settings.get('temple_email') }} | {% endif %}
         {{ report.location.city }}
       </div>
-      <div class="small-muted">Total Scheduled: <strong>{{ report.total_count }}</strong> | {{ t('doubt_badge') }}: <strong>{{ report.needs_decision_count }}</strong> | {{ t('resolved_badge') }}: <strong>{{ report.resolved_count }}</strong></div>
+      <div class="small-muted">Total Scheduled: <strong id="report-total-count">{{ report.total_count }}</strong> | {{ t('doubt_badge') }}: <strong id="report-needs-decision-count">{{ report.needs_decision_count }}</strong> | {{ t('resolved_badge') }}: <strong id="report-resolved-count">{{ report.resolved_count }}</strong></div>
     </div>
   </div>
+
+  <div id="reports-live-status" class="alert alert-success hidden no-print"></div>
 
   {% if not admin and report.needs_decision_count > 0 %}
     <div class="alert alert-warning no-print">
@@ -112,7 +114,7 @@
 
   {% if report.rows %}
     <div class="table-wrap">
-      <table>
+      <table id="reports-table" data-resolved-label="{{ t('resolved_badge') }}" data-doubt-label="{{ t('doubt_badge') }}">
         <thead>
           <tr>
             <th>{{ t('pooja_date_col') }}</th>
@@ -124,8 +126,18 @@
         </thead>
         <tbody>
           {% for r in report.rows %}
-            <tr class="{% if r.needs_decision %}row-doubt{% endif %}">
-              <td class="date-mono">
+            {% set is_custom_selected = r.is_resolved and r.final_date not in (r.options | map(attribute='date_str') | list) and r.final_date != r.computed_date %}
+            <tr
+              id="report-row-{{ r.devotee_id }}-{{ r.occurrence_key }}"
+              class="{% if r.needs_decision %}row-doubt{% endif %}"
+              data-devotee-id="{{ r.devotee_id }}"
+              data-occurrence-key="{{ r.occurrence_key }}"
+              data-computed-date="{{ r.computed_date }}"
+              data-has-doubt="{{ 'true' if r.has_doubt else 'false' }}"
+              data-pending="{{ 'true' if r.needs_decision else 'false' }}"
+              data-resolved="{{ 'true' if r.is_resolved else 'false' }}"
+            >
+              <td class="date-mono js-report-date-cell">
                 {{ r.final_date }}
                 {% if r.is_resolved and r.computed_date != r.final_date %}
                   <div class="small-muted">Computed: {{ r.computed_date }}</div>
@@ -148,14 +160,16 @@
                 <strong>{{ r.rule_summary }}</strong>
                 <div class="small-muted">{{ r.panchanga_details }}</div>
               </td>
-              <td>
+              <td class="js-report-decision-cell">
                 {% if r.is_resolved %}
-                  <span class="badge badge-success">{{ t('resolved_badge') }}</span>
-                  <div class="small-muted">By {{ r.resolved_by }} {% if r.resolution_note %}— {{ r.resolution_note }}{% endif %}</div>
+                  <span class="badge badge-success js-status-badge">{{ t('resolved_badge') }}</span>
+                  <div class="small-muted js-resolved-meta">By {{ r.resolved_by }}{% if r.resolution_note %} — {{ r.resolution_note }}{% endif %}</div>
                 {% elif r.needs_decision %}
-                  <span class="badge badge-warning">{{ t('doubt_badge') }}</span>
+                  <span class="badge badge-warning js-status-badge">{{ t('doubt_badge') }}</span>
+                  <div class="small-muted js-resolved-meta hidden"></div>
                 {% else %}
-                  <span class="badge badge-success">Confirmed</span>
+                  <span class="badge badge-success js-status-badge">Confirmed</span>
+                  <div class="small-muted js-resolved-meta hidden"></div>
                 {% endif %}
 
                 {% if r.doubt_reason %}
@@ -165,15 +179,19 @@
                 {% endif %}
 
                 {% if admin and (r.has_doubt or r.is_resolved) %}
-                  <div class="doubt-box no-print">
-                    <form method="post" action="/reports/resolve" style="display: flex; flex-direction: column; gap: 6px;">
+                  <div class="no-print js-confirmed-edit-bar{% if not r.is_resolved %} hidden{% endif %}" style="margin-top: 6px;">
+                    <button type="button" class="btn btn-sm btn-secondary js-edit-decision">Edit Decision</button>
+                  </div>
+                  <div class="doubt-box no-print js-decision-editor{% if r.is_resolved %} hidden{% endif %}">
+                    <form method="post" action="/reports/resolve" class="js-resolve-form" style="display: flex; flex-direction: column; gap: 6px;">
                       <input type="hidden" name="devotee_id" value="{{ r.devotee_id }}" />
                       <input type="hidden" name="year" value="{{ selected_year }}" />
                       <input type="hidden" name="month" value="{{ selected_month }}" />
                       <input type="hidden" name="occurrence_key" value="{{ r.occurrence_key }}" />
+                      <input type="hidden" name="calendar_type" value="{{ selected_cal_type }}" />
 
                       <label class="small-muted">{{ t('choose_date') }}:</label>
-                      <select name="selected_date" onchange="toggleCustomDateInput(this, 'custom_{{ r.devotee_id }}_{{ r.occurrence_key }}')">
+                      <select name="selected_date" data-custom-id="custom_{{ r.devotee_id }}_{{ r.occurrence_key }}" onchange="toggleCustomDateInput(this, 'custom_{{ r.devotee_id }}_{{ r.occurrence_key }}')">
                         {% for opt in r.options %}
                           <option value="{{ opt.date_str }}" {% if r.final_date == opt.date_str %}selected{% endif %}>{{ opt.label }} — {{ opt.details[:65] }}</option>
                         {% endfor %}
@@ -181,17 +199,23 @@
                           <option value="{{ r.computed_date }}" {% if r.final_date == r.computed_date %}selected{% endif %}>{{ r.computed_date }} (Computed)</option>
                         {% endif %}
                         <option value="SKIP">Skip this month</option>
-                        <option value="CUSTOM" {% if r.is_resolved and r.final_date not in (r.options | map(attribute='date_str') | list) and r.final_date != r.computed_date %}selected{% endif %}>Pick Custom Date (yyyy-MM-dd)...</option>
+                        <option value="CUSTOM" {% if is_custom_selected %}selected{% endif %}>Pick Custom Date (yyyy-MM-dd)...</option>
                       </select>
 
-                      <input type="date" id="custom_{{ r.devotee_id }}_{{ r.occurrence_key }}" name="custom_date" class="hidden" value="{{ r.final_date }}" />
+                      <input type="date" id="custom_{{ r.devotee_id }}_{{ r.occurrence_key }}" name="custom_date" class="{% if not is_custom_selected %}hidden{% endif %}" value="{{ r.final_date if r.final_date != 'SKIP' else r.computed_date }}" />
                       <input type="text" name="note" value="{{ r.resolution_note }}" placeholder="Admin reason / Panchanga note (optional)" />
 
-                      <div style="display: flex; gap: 6px;">
+                      <label class="small-muted js-same-day-wrap{% if not (r.needs_decision and r.pending_same_day_count > 1) %} hidden{% endif %}" style="display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--primary);">
+                        <input type="checkbox" name="apply_same_day" value="true" {% if r.needs_decision and r.pending_same_day_count > 1 %}checked{% endif %} />
+                        <span class="js-same-day-label">Confirm all {{ r.pending_same_day_count }} pending entries on {{ r.computed_date }} together</span>
+                      </label>
+
+                      <div class="small-muted js-resolve-error hidden" style="color: var(--danger);"></div>
+
+                      <div style="display: flex; gap: 6px; flex-wrap: wrap;">
                         <button type="submit" name="action" value="save" class="btn btn-sm btn-primary">{{ t('confirm_date') }}</button>
-                        {% if r.is_resolved %}
-                          <button type="submit" name="action" value="clear" class="btn btn-sm btn-secondary">{{ t('clear_override') }}</button>
-                        {% endif %}
+                        <button type="submit" name="action" value="clear" class="btn btn-sm btn-secondary js-clear-override-btn{% if not r.is_resolved %} hidden{% endif %}">{{ t('clear_override') }}</button>
+                        <button type="button" class="btn btn-sm btn-secondary js-cancel-edit-btn{% if not r.is_resolved %} hidden{% endif %}">Cancel</button>
                       </div>
                     </form>
                   </div>

@@ -323,7 +323,7 @@ class DatabaseManager:
             query["schedule.calendar_type"] = calendar_type
         cursor = self.db["devotees"].find(query)
         if sort_by_created:
-            cursor = cursor.sort("created_at", -1)
+            cursor = cursor.sort([("created_at", -1), ("_id", -1)])
         q_lower = search.strip().lower()
         results: list[dict[str, Any]] = []
         for d in cursor:
@@ -372,6 +372,39 @@ class DatabaseManager:
             upsert=True,
         )
         self.persist()
+
+    def set_date_overrides_bulk(
+        self,
+        items: list[tuple[str, str]],
+        year: int,
+        month: int,
+        selected_date: str,
+        resolved_by: str,
+        note: str = "",
+    ) -> int:
+        if not items:
+            return 0
+        now = datetime.now(timezone.utc)
+        for devotee_id, occurrence_key in items:
+            self.db["date_overrides"].update_one(
+                {
+                    "devotee_id": devotee_id,
+                    "year": year,
+                    "month": month,
+                    "occurrence_key": occurrence_key,
+                },
+                {
+                    "$set": {
+                        "selected_date": selected_date,
+                        "resolved_by": resolved_by,
+                        "note": note,
+                        "updated_at": now,
+                    }
+                },
+                upsert=True,
+            )
+        self.persist()
+        return len(items)
 
     def clear_date_override(
         self, devotee_id: str, year: int, month: int, occurrence_key: str

@@ -1012,6 +1012,54 @@ def create_app(
         db.create_devotee(doc)
         return RedirectResponse(url="/devotees?msg=created", status_code=303)
 
+    def _build_devotee_nav_url(
+        base_path: str,
+        q: str = "",
+        calendar_type: str = "",
+        msg: str = "",
+    ) -> str:
+        params: dict[str, str] = {}
+        if msg:
+            params["msg"] = msg
+        if q:
+            params["q"] = q
+        if calendar_type:
+            params["calendar_type"] = calendar_type
+        return f"{base_path}?{urlencode(params)}" if params else base_path
+
+    def _get_adjacent_devotees(
+        devotee_id: str,
+        q: str = "",
+        calendar_type: str = "",
+    ) -> tuple[dict[str, str] | None, dict[str, str] | None, tuple[int, int] | None, str, str]:
+        items = db.list_devotees(search=q, calendar_type=calendar_type)
+        idx = next((i for i, d in enumerate(items) if d.get("id") == devotee_id), None)
+        used_q, used_cal = q, calendar_type
+        if idx is None and (q or calendar_type):
+            items = db.list_devotees()
+            idx = next((i for i, d in enumerate(items) if d.get("id") == devotee_id), None)
+            used_q, used_cal = "", ""
+        if idx is None:
+            return None, None, None, used_q, used_cal
+
+        prev_info: dict[str, str] | None = None
+        next_info: dict[str, str] | None = None
+        if idx > 0:
+            p = items[idx - 1]
+            prev_info = {
+                "id": p["id"],
+                "name": str(p.get("name", "")),
+                "url": _build_devotee_nav_url(f"/devotees/{p['id']}/edit", used_q, used_cal),
+            }
+        if idx < len(items) - 1:
+            n = items[idx + 1]
+            next_info = {
+                "id": n["id"],
+                "name": str(n.get("name", "")),
+                "url": _build_devotee_nav_url(f"/devotees/{n['id']}/edit", used_q, used_cal),
+            }
+        return prev_info, next_info, (idx + 1, len(items)), used_q, used_cal
+
     @app.get("/devotees/edit")
     def devotee_edit_index(request: Request) -> RedirectResponse:
         auth = require_admin_or_redirect(request)
@@ -1020,18 +1068,34 @@ def create_app(
         return RedirectResponse(url="/devotees", status_code=303)
 
     @app.get("/devotees/{devotee_id}/edit", response_class=HTMLResponse)
-    def devotee_edit_form(request: Request, devotee_id: str) -> Any:
+    def devotee_edit_form(
+        request: Request,
+        devotee_id: str,
+        q: str = "",
+        calendar_type: str = "",
+        msg: str = "",
+    ) -> Any:
         auth = require_admin_or_redirect(request)
         if isinstance(auth, RedirectResponse):
             return auth
         dev = db.get_devotee(devotee_id)
         if not dev:
             raise HTTPException(status_code=404, detail="Devotee not found")
+        prev_info, next_info, edit_pos, used_q, used_cal = _get_adjacent_devotees(
+            devotee_id, q=q, calendar_type=calendar_type
+        )
         ctx = base_ctx(request, "devotees")
         _apply_edit_form_options(ctx, dev)
         ctx["devotee"] = dev
         ctx["is_edit"] = True
         ctx["preview_year"] = date.today().year
+        ctx["prev_devotee"] = prev_info
+        ctx["next_devotee"] = next_info
+        ctx["edit_position"] = edit_pos
+        ctx["list_q"] = used_q
+        ctx["list_cal_type"] = used_cal
+        ctx["list_back_url"] = _build_devotee_nav_url("/devotees", used_q, used_cal)
+        ctx["msg"] = msg
         return templates.TemplateResponse(request, "devotee_form.html", ctx)
 
     @app.post("/devotees/{devotee_id}/edit", response_class=HTMLResponse)
@@ -1048,6 +1112,12 @@ def create_app(
         form["lunar_months"] = form_data.getlist("lunar_months")
         form["solar_months"] = form_data.getlist("solar_months")
         form["gregorian_months"] = form_data.getlist("gregorian_months")
+        nav_action = str(form.get("nav_action", "save")).strip().lower()
+        list_q = str(form.get("_list_q", ""))
+        list_cal_type = str(form.get("_list_cal_type", ""))
+        prev_info, next_info, edit_pos, used_q, used_cal = _get_adjacent_devotees(
+            devotee_id, q=list_q, calendar_type=list_cal_type
+        )
         settings_now = db.get_settings()
         try:
             custom_fests = _validate_enabled_rule_choices(
@@ -1061,11 +1131,31 @@ def create_app(
             ctx["is_edit"] = True
             ctx["error"] = f"Validation error: {exc}"
             ctx["preview_year"] = date.today().year
+            ctx["prev_devotee"] = prev_info
+            ctx["next_devotee"] = next_info
+            ctx["edit_position"] = edit_pos
+            ctx["list_q"] = used_q
+            ctx["list_cal_type"] = used_cal
+            ctx["list_back_url"] = _build_devotee_nav_url("/devotees", used_q, used_cal)
+            ctx["msg"] = ""
             return templates.TemplateResponse(request, "devotee_form.html", ctx, status_code=400)
 
         if not db.update_devotee(devotee_id, doc):
             raise HTTPException(status_code=404, detail="Devotee not found")
-        return RedirectResponse(url="/devotees?msg=updated", status_code=303)
+
+        if nav_action == "save_next" and next_info:
+            target_url = _build_devotee_nav_url(
+                f"/devotees/{next_info['id']}/edit", used_q, used_cal, msg="updated"
+            )
+            return RedirectResponse(url=target_url, status_code=303)
+        if nav_action == "save_prev" and prev_info:
+            target_url = _build_devotee_nav_url(
+                f"/devotees/{prev_info['id']}/edit", used_q, used_cal, msg="updated"
+            )
+            return RedirectResponse(url=target_url, status_code=303)
+
+        target_url = _build_devotee_nav_url("/devotees", used_q, used_cal, msg="updated")
+        return RedirectResponse(url=target_url, status_code=303)
 
     @app.post("/devotees/{devotee_id}/delete")
     def devotee_delete(request: Request, devotee_id: str) -> Any:
@@ -1302,35 +1392,101 @@ def create_app(
         year: int = Form(...),
         month: int = Form(...),
         occurrence_key: str = Form("1"),
-        selected_date: str = Form(...),
+        selected_date: str = Form(""),
         custom_date: str = Form(""),
         action: str = Form("save"),
         note: str = Form(""),
+        apply_same_day: str = Form(""),
+        calendar_type: str = Form(""),
     ) -> Any:
-        auth = require_admin_or_redirect(request)
-        if isinstance(auth, RedirectResponse):
-            return auth
+        is_ajax = (
+            "application/json" in request.headers.get("accept", "").lower()
+            or request.headers.get("x-requested-with", "").lower() == "fetch"
+        )
+        admin = _get_verified_admin(request)
+        if not admin:
+            if is_ajax:
+                return JSONResponse(
+                    {"ok": False, "error": "Administrator login required."},
+                    status_code=401,
+                )
+            return require_admin_or_redirect(request)
 
         if action == "clear":
             db.clear_date_override(devotee_id, year, month, occurrence_key)
+            if is_ajax:
+                return JSONResponse({"ok": True, "action": "cleared"})
             return RedirectResponse(
                 url=f"/reports?year={year}&month={month}&msg=cleared", status_code=303
             )
 
-        final_val = custom_date.strip() if selected_date == "CUSTOM" and custom_date.strip() else selected_date.strip()
+        final_val = (
+            custom_date.strip()
+            if selected_date == "CUSTOM" and custom_date.strip()
+            else selected_date.strip()
+        )
         if final_val != "SKIP":
-            # Validate yyyy-MM-dd format
-            datetime.strptime(final_val, "%Y-%m-%d")
+            try:
+                datetime.strptime(final_val, "%Y-%m-%d")
+            except ValueError:
+                if is_ajax:
+                    return JSONResponse(
+                        {"ok": False, "error": "Invalid date format; expected YYYY-MM-DD."},
+                        status_code=400,
+                    )
+                raise HTTPException(status_code=400, detail="Invalid date format; expected YYYY-MM-DD.")
 
-        db.set_date_override(
-            devotee_id=devotee_id,
+        resolved_by = admin.get("u", "admin")
+        clean_note = note.strip()
+        apply_bulk = apply_same_day.strip().lower() in {"1", "true", "on", "yes"}
+        targets: list[tuple[str, str]] = [(devotee_id, occurrence_key)]
+        if apply_bulk:
+            rpt = generate_monthly_report(
+                db,
+                year,
+                month,
+                calendar_filter=calendar_type,
+                only_doubts=True,
+                lang=get_lang(request),
+            )
+            clicked_row = next(
+                (
+                    r
+                    for r in rpt["rows"]
+                    if r["devotee_id"] == devotee_id and r["occurrence_key"] == occurrence_key
+                ),
+                None,
+            )
+            target_computed_date = clicked_row["computed_date"] if clicked_row else ""
+            if target_computed_date:
+                targets = [
+                    (r["devotee_id"], r["occurrence_key"])
+                    for r in rpt["rows"]
+                    if r["needs_decision"] and r["computed_date"] == target_computed_date
+                ]
+                if (devotee_id, occurrence_key) not in targets:
+                    targets.insert(0, (devotee_id, occurrence_key))
+
+        db.set_date_overrides_bulk(
+            targets,
             year=year,
             month=month,
-            occurrence_key=occurrence_key,
             selected_date=final_val,
-            resolved_by=auth.get("u", "admin"),
-            note=note.strip(),
+            resolved_by=resolved_by,
+            note=clean_note,
         )
+        if is_ajax:
+            return JSONResponse({
+                "ok": True,
+                "action": "saved",
+                "final_date": final_val,
+                "resolved_by": resolved_by,
+                "note": clean_note,
+                "updated_items": [
+                    {"devotee_id": d_id, "occurrence_key": occ_k}
+                    for d_id, occ_k in targets
+                ],
+            })
         return RedirectResponse(
             url=f"/reports?year={year}&month={month}&msg=resolved", status_code=303
         )
