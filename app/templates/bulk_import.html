@@ -34,6 +34,12 @@
       </div>
       <div class="form-group">
         <label style="display: flex; align-items: center; gap: 8px;">
+          <input type="checkbox" name="force_import" value="true" {% if force_import %}checked{% endif %} />
+          Force import all rows (override duplicate skipping)
+        </label>
+      </div>
+      <div class="form-group">
+        <label style="display: flex; align-items: center; gap: 8px;">
           <input type="checkbox" name="dry_run" value="true" {% if dry_run %}checked{% endif %} />
           Validate &amp; Preview only (do not save to database yet)
         </label>
@@ -44,6 +50,41 @@
     </div>
   </form>
 </div>
+
+{% if forced_inserted_count and forced_inserted_count > 0 %}
+<div class="card">
+  <div class="alert alert-success">
+    Force-imported <strong>{{ forced_inserted_count }}</strong> previously skipped duplicate registration(s). <a href="/devotees">View Devotee Directory</a> or <a href="/reports">Generate Monthly Report</a>.
+  </div>
+  {% if preview_rows %}
+    <h4>Force-Imported Rows ({{ preview_rows | length }})</h4>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>{{ t('devotee_name') }}</th>
+            <th>{{ t('gotra') }} / {{ t('phone') }}</th>
+            <th>{{ t('pooja_name') }}</th>
+            <th>Computed Pooja Rule</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in preview_rows %}
+            <tr>
+              <td>{{ r.row_num }}</td>
+              <td><strong>{{ r.doc.name }}</strong></td>
+              <td>{{ r.doc.gotra or '-' }} {% if r.doc.phone %}<div class="small-muted">{{ r.doc.phone }}</div>{% endif %}</td>
+              <td>{{ r.doc.pooja_name }} <div class="small-muted">{{ r.doc.pooja_category }}</div></td>
+              <td>{{ r.rule_summary }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</div>
+{% endif %}
 
 {% if result %}
 <div class="card">
@@ -77,6 +118,50 @@
     <div class="alert alert-warning">
       Preview mode: no records were saved yet. Uncheck "Validate &amp; Preview only" and re-upload to save.
     </div>
+  {% endif %}
+
+  {% if skipped_preview_rows %}
+    <form method="post" action="/devotees/import/force" style="margin-bottom: 18px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+        <h4 style="color: var(--warning, #9a6700); margin:0;">Skipped Duplicate Rows ({{ skipped_preview_rows | length }})</h4>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <button type="button" class="btn btn-sm btn-secondary" onclick="document.querySelectorAll('input[name=force_docs]').forEach(function(c){c.checked=true;})">Select All</button>
+          <button type="button" class="btn btn-sm btn-secondary" onclick="document.querySelectorAll('input[name=force_docs]').forEach(function(c){c.checked=false;})">Clear</button>
+          <button type="submit" class="btn btn-sm btn-accent">Force Import Selected Skipped Rows</button>
+        </div>
+      </div>
+      <p class="small-muted" style="margin-top:0;">
+        These rows matched an existing record (Name + Phone + Calendar Type). Check any rows you wish to save anyway and click <strong>Force Import Selected Skipped Rows</strong>.
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Import?</th>
+              <th>Row #</th>
+              <th>{{ t('devotee_name') }}</th>
+              <th>{{ t('phone') }}</th>
+              <th>{{ t('pooja_name') }}</th>
+              <th>Computed Pooja Rule</th>
+              <th>Skip Reason</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for sr in skipped_preview_rows %}
+              <tr class="row-doubt">
+                <td><input type="checkbox" name="force_docs" value="{{ sr.doc_json }}" checked /></td>
+                <td>{{ sr.row_num }}</td>
+                <td><strong>{{ sr.name }}</strong></td>
+                <td>{{ sr.phone or '-' }}</td>
+                <td>{{ sr.pooja_name }} <div class="small-muted">{{ sr.calendar_type }}</div></td>
+                <td>{{ sr.rule_summary }}</td>
+                <td>{{ sr.reason }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </form>
   {% endif %}
 
   {% if result.errors %}

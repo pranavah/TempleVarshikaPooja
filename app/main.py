@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -65,7 +66,7 @@ from app.email_service import (
     send_email_message,
 )
 from app.festivals import FESTIVAL_CATALOG, get_month_observances
-from app.models import build_devotee_doc_from_form
+from app.models import DevoteePayload, build_devotee_doc_from_form
 from app.panchanga import (
     compute_month_days_cached,
     get_day_details,
@@ -734,8 +735,11 @@ def create_app(
         ctx.update({
             "result": None,
             "preview_rows": [],
+            "skipped_preview_rows": [],
             "inserted_count": 0,
+            "forced_inserted_count": 0,
             "skip_duplicates": True,
+            "force_import": False,
             "dry_run": False,
         })
         return templates.TemplateResponse(request, "bulk_import.html", ctx)
@@ -746,6 +750,7 @@ def create_app(
         upload_file: UploadFile | None = File(default=None),
         csv_file: UploadFile | None = File(default=None),
         skip_duplicates: str = Form(""),
+        force_import: str = Form(""),
         dry_run: str = Form(""),
     ) -> Any:
         auth = require_admin_or_redirect(request)
@@ -756,7 +761,8 @@ def create_app(
         if target_file is None:
             raise HTTPException(status_code=400, detail="Please upload an .xlsx or .csv file.")
 
-        skip_dups = skip_duplicates.lower() in {"1", "true", "on", "yes"}
+        is_force = force_import.lower() in {"1", "true", "on", "yes"}
+        skip_dups = (not is_force) and (skip_duplicates.lower() in {"1", "true", "on", "yes"})
         is_dry_run = dry_run.lower() in {"1", "true", "on", "yes"}
         raw_bytes = await target_file.read()
 
@@ -787,12 +793,68 @@ def create_app(
             }
             for row_num, doc in zip(result.row_numbers, result.valid_docs)
         ]
+        skipped_preview_rows = [
+            {
+                "row_num": sr.row_num,
+                "name": sr.name,
+                "phone": sr.phone,
+                "pooja_name": sr.pooja_name,
+                "calendar_type": sr.calendar_type,
+                "reason": sr.reason,
+                "doc": sr.doc,
+                "doc_json": json.dumps(sr.doc, ensure_ascii=False),
+                "rule_summary": summarize_rule(sr.doc.get("schedule", {}), ctx["lang"]),
+            }
+            for sr in result.skipped_rows
+        ]
         ctx.update({
             "result": result,
             "preview_rows": preview_rows,
+            "skipped_preview_rows": skipped_preview_rows,
             "inserted_count": inserted_count,
+            "forced_inserted_count": 0,
             "skip_duplicates": skip_dups,
+            "force_import": is_force,
             "dry_run": is_dry_run,
+        })
+        return templates.TemplateResponse(request, "bulk_import.html", ctx)
+
+    @app.post("/devotees/import/force", response_class=HTMLResponse)
+    async def devotee_bulk_force_import(request: Request) -> Any:
+        auth = require_admin_or_redirect(request)
+        if isinstance(auth, RedirectResponse):
+            return auth
+
+        form_data = await request.form()
+        raw_docs = form_data.getlist("force_docs")
+        valid_forced: list[dict[str, Any]] = []
+        for raw_item in raw_docs:
+            try:
+                loaded = json.loads(str(raw_item))
+                validated = DevoteePayload.model_validate(loaded).model_dump()
+                valid_forced.append(validated)
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"Invalid skipped row payload: {exc}")
+
+        forced_count = db.create_devotees_bulk(valid_forced) if valid_forced else 0
+        ctx = base_ctx(request, "devotees")
+        preview_rows = [
+            {
+                "row_num": idx,
+                "doc": doc,
+                "rule_summary": summarize_rule(doc.get("schedule", {}), ctx["lang"]),
+            }
+            for idx, doc in enumerate(valid_forced, start=1)
+        ]
+        ctx.update({
+            "result": None,
+            "preview_rows": preview_rows,
+            "skipped_preview_rows": [],
+            "inserted_count": 0,
+            "forced_inserted_count": forced_count,
+            "skip_duplicates": True,
+            "force_import": False,
+            "dry_run": False,
         })
         return templates.TemplateResponse(request, "bulk_import.html", ctx)
 

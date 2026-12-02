@@ -266,10 +266,22 @@ class BulkRowError:
 
 
 @dataclass
+class BulkSkippedRow:
+    row_num: int
+    name: str
+    phone: str
+    pooja_name: str
+    calendar_type: str
+    reason: str
+    doc: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
 class BulkParseResult:
     valid_docs: list[dict[str, Any]] = field(default_factory=list)
     row_numbers: list[int] = field(default_factory=list)
     errors: list[BulkRowError] = field(default_factory=list)
+    skipped_rows: list[BulkSkippedRow] = field(default_factory=list)
     skipped_duplicates: int = 0
     total_rows: int = 0
 
@@ -482,7 +494,8 @@ def _process_row_dicts(
     skip_duplicates: bool,
 ) -> BulkParseResult:
     result = BulkParseResult()
-    seen_keys = set(existing_keys) if existing_keys else set()
+    db_keys = set(existing_keys) if existing_keys else set()
+    file_key_row: dict[tuple[str, str, str], int] = {}
 
     for idx, norm_row in rows_iter:
         if not any(norm_row.values()):
@@ -554,10 +567,25 @@ def _process_row_dicts(
             _validate_rule_completeness(doc)
 
             dkey = devotee_dedup_key(doc)
-            if skip_duplicates and dkey in seen_keys:
+            if skip_duplicates and (dkey in db_keys or dkey in file_key_row):
+                if dkey in db_keys:
+                    reason = "Matches existing registration in database (Name + Phone + Calendar Type)"
+                else:
+                    reason = f"Duplicate of earlier row #{file_key_row[dkey]} in uploaded file"
                 result.skipped_duplicates += 1
+                result.skipped_rows.append(
+                    BulkSkippedRow(
+                        row_num=idx,
+                        name=doc.get("name", ""),
+                        phone=doc.get("phone", ""),
+                        pooja_name=doc.get("pooja_name", ""),
+                        calendar_type=doc.get("schedule", {}).get("calendar_type", ""),
+                        reason=reason,
+                        doc=doc,
+                    )
+                )
                 continue
-            seen_keys.add(dkey)
+            file_key_row.setdefault(dkey, idx)
 
             result.valid_docs.append(doc)
             result.row_numbers.append(idx)
