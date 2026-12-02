@@ -829,3 +829,177 @@ def test_reports_single_confirmation_for_same_day_pending_entries(tmp_path: Path
     assert '<strong id="report-needs-decision-count">0</strong>' in rep_done
     assert '<strong id="report-resolved-count">3</strong>' in rep_done
     assert 'Needs Admin Decision</span>' not in rep_done
+
+
+def test_reports_pooja_category_formats_and_headers(tmp_path: Path) -> None:
+    cfg = AppConfig(
+        app_name="Test Temple App",
+        secret_key="test-secret-key",
+        mongodb_uri="mongodb://invalid:27017",
+        mongodb_db="test_db",
+        use_mock_fallback=True,
+        mock_data_file=tmp_path / "test_reports_categories.json",
+        default_admin_username="admin",
+        default_admin_password="secret123",
+        default_temple_name="Sri Test Temple",
+        default_temple_name_kn="ಶ್ರೀ ಪರೀಕ್ಷಾ ದೇವಸ್ಥಾನ",
+        default_temple_name_sa="श्री परीक्षा मन्दिरम्",
+        default_organization_type="trust",
+        default_organization_name="",
+        default_temple_address="",
+        default_temple_phone="",
+        default_temple_email="",
+        default_city="Mysuru",
+        default_latitude=12.2958,
+        default_longitude=76.6394,
+        default_elevation=760.0,
+        default_timezone="Asia/Kolkata",
+        default_ayanamsa="lahiri",
+        default_solar_rule="sunset",
+    )
+    db = DatabaseManager(cfg, force_mock=True)
+    app = create_app(config=cfg, db_manager=db)
+    client = TestClient(app)
+
+    assert client.post(
+        "/login",
+        data={"username": "admin", "password": "secret123", "next": "/"},
+        follow_redirects=False,
+    ).status_code == 303
+
+    # 1. Shashvata devotee scheduled on Nov 2026
+    assert client.post(
+        "/devotees/new",
+        data={
+            "name": "Sri Ananth Bhat",
+            "gotra": "Kashyapa",
+            "janma_nakshatra": "Rohini",
+            "pooja_category": "shashvata",
+            "pooja_name": "Shashvata Pooja",
+            "sankalpa_notes": "Family Peace & Arogyam",
+            "active": "on",
+            "calendar_type": "gregorian_date",
+            "frequency": "yearly",
+            "gregorian_month": "11",
+            "gregorian_day": "15",
+        },
+        follow_redirects=False,
+    ).status_code == 303
+
+    # 2. Sankashta Hara Chaturthi devotee (Masika, 3 months Oct-Dec 2026 -> ends December 2026)
+    assert client.post(
+        "/devotees/new",
+        data={
+            "name": "Smt Lakshmi Devi",
+            "gotra": "Bharadwaja",
+            "janma_nakshatra": "Ashwini",
+            "pooja_category": "masika",
+            "pooja_name": "Sankashta Hara Chaturthi Pooja",
+            "receipt_number": "RCPT-SK-101",
+            "seva_start_date": "2026-10-01",
+            "seva_duration_months": "3",
+            "active": "on",
+            "calendar_type": "sankashta_chaturthi",
+            "frequency": "monthly",
+            "month_scope": "all",
+        },
+        follow_redirects=False,
+    ).status_code == 303
+
+    # 3. Satyanarayana Pooja (Pournami) devotee (Masika, 3 months Oct-Dec 2026 -> ends December 2026)
+    assert client.post(
+        "/devotees/new",
+        data={
+            "name": "Sri Venkat Rao",
+            "gotra": "Vasishtha",
+            "janma_nakshatra": "Pushya",
+            "pooja_category": "masika",
+            "pooja_name": "Satyanarayana Pooja",
+            "receipt_number": "RCPT-ST-202",
+            "seva_start_date": "2026-10-01",
+            "seva_duration_months": "3",
+            "active": "on",
+            "calendar_type": "satyanarayana_purnima",
+            "frequency": "monthly",
+        },
+        follow_redirects=False,
+    ).status_code == 303
+
+    # 4. Varshika devotee
+    assert client.post(
+        "/devotees/new",
+        data={
+            "name": "Sri Varshika Donor",
+            "gotra": "Atri",
+            "pooja_category": "varshika",
+            "pooja_name": "Annual Abhisheka",
+            "active": "on",
+            "calendar_type": "gregorian_date",
+            "frequency": "yearly",
+            "gregorian_month": "11",
+            "gregorian_day": "20",
+        },
+        follow_redirects=False,
+    ).status_code == 303
+
+    # Verify Shashvata report header & exact fields: Name, Gotra, Nakshatra, Date, Sankalpa / Family Notes
+    sh_rep = client.get("/reports?year=2026&month=11&pooja_category=shashvata").text
+    assert "Shashvata Pooja Report" in sh_rep
+    assert "<th>Name</th>" in sh_rep
+    assert "<th>Gotra</th>" in sh_rep
+    assert "<th>Nakshatra</th>" in sh_rep
+    assert "<th>Date</th>" in sh_rep
+    assert "<th>Sankalpa / Family Notes</th>" in sh_rep
+    assert "Sri Ananth Bhat" in sh_rep
+    assert "Kashyapa" in sh_rep
+    assert "Rohini" in sh_rep
+    assert "2026-11-15" in sh_rep
+    assert "Family Peace &amp; Arogyam" in sh_rep
+    assert "Smt Lakshmi Devi" not in sh_rep
+    assert "Sri Varshika Donor" not in sh_rep
+
+    sh_csv = client.get("/reports/export.csv?year=2026&month=11&pooja_category=shashvata").text
+    assert "Name,Gotra,Nakshatra,Date,Sankalpa / Family Notes" in sh_csv
+    assert "Sri Ananth Bhat,Kashyapa,Rohini,2026-11-15,Family Peace & Arogyam" in sh_csv
+
+    # Verify Sankashta Hara Chaturthi report via Pooja Category dropdown AND Calendar Rule
+    for qs in (
+        "year=2026&month=11&pooja_category=sankashta_chaturthi",
+        "year=2026&month=11&calendar_type=sankashta_chaturthi",
+    ):
+        sk_rep = client.get(f"/reports?{qs}").text
+        assert "Sankashta Hara Chaturthi Pooja Report" in sk_rep
+        assert "<th>Receipt Number</th>" in sk_rep
+        assert "<th>Seva End</th>" in sk_rep
+        assert "Smt Lakshmi Devi" in sk_rep
+        assert "Bharadwaja" in sk_rep
+        assert "Ashwini" in sk_rep
+        assert "RCPT-SK-101" in sk_rep
+        assert "December 2026" in sk_rep
+        assert "Sri Venkat Rao" not in sk_rep
+
+    sk_csv = client.get("/reports/export.csv?year=2026&month=11&pooja_category=sankashta_chaturthi").text
+    assert "Name,Gotra,Nakshatra,Receipt Number,Seva End" in sk_csv
+    assert "Smt Lakshmi Devi,Bharadwaja,Ashwini,RCPT-SK-101,December 2026" in sk_csv
+
+    # Verify Satyanarayana Pooja (Pournami) uses the same format + updated header
+    st_rep = client.get("/reports?year=2026&month=11&pooja_category=satyanarayana_purnima").text
+    assert "Satyanarayana Pooja (Pournami) Report" in st_rep
+    assert "<th>Receipt Number</th>" in st_rep
+    assert "<th>Seva End</th>" in st_rep
+    assert "Sri Venkat Rao" in st_rep
+    assert "Vasishtha" in st_rep
+    assert "Pushya" in st_rep
+    assert "RCPT-ST-202" in st_rep
+    assert "December 2026" in st_rep
+    assert "Smt Lakshmi Devi" not in st_rep
+
+    st_csv = client.get("/reports/export.csv?year=2026&month=11&calendar_type=satyanarayana_purnima").text
+    assert "Name,Gotra,Nakshatra,Receipt Number,Seva End" in st_csv
+    assert "Sri Venkat Rao,Vasishtha,Pushya,RCPT-ST-202,December 2026" in st_csv
+
+    # Verify other Pooja Category headers update properly
+    assert "Varshika Pooja Report" in client.get("/reports?year=2026&month=11&pooja_category=varshika").text
+    assert "Masika Pooja Report" in client.get("/reports?year=2026&month=11&pooja_category=masika").text
+    assert "Pradosha Pooja Report" in client.get("/reports?year=2026&month=11&pooja_category=pradosha").text
+    assert "Saptahika Pooja Report" in client.get("/reports?year=2026&month=11&pooja_category=saptahika").text

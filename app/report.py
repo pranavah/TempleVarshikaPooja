@@ -3,12 +3,53 @@
 from __future__ import annotations
 
 import csv
+from datetime import datetime
 import io
 from typing import Any
 
 from app.db import DatabaseManager
-from app.i18n import label_calendar_type
+from app.i18n import label_calendar_type, label_gregorian_month, label_pooja_category
 from app.panchanga import TempleLocation, resolve_rule_for_month
+
+
+def format_seva_end_month_year(seva_end_date: str, lang: str = "en") -> str:
+    """Format YYYY-MM-DD (or YYYY-MM) seva_end_date into '<MonthName> <YYYY>'."""
+    raw = str(seva_end_date or "").strip()
+    if not raw:
+        return ""
+    for fmt in ("%Y-%m-%d", "%Y-%m"):
+        try:
+            dt = datetime.strptime(raw, fmt)
+            return f"{label_gregorian_month(dt.month, lang)} {dt.year}"
+        except ValueError:
+            continue
+    return raw
+
+
+def _resolve_report_meta(
+    category_filter: str,
+    calendar_filter: str,
+    lang: str = "en",
+) -> tuple[str, str]:
+    """Return (report_variant, report_title) for the selected category and calendar filter."""
+    if calendar_filter == "sankashta_chaturthi":
+        title = "Sankashta Hara Chaturthi Pooja Report"
+        if category_filter and category_filter != "sankashta_chaturthi":
+            title = f"Sankashta Hara Chaturthi Pooja ({label_pooja_category(category_filter, lang)}) Report"
+        return "seva_end_my", title
+    if calendar_filter == "satyanarayana_purnima":
+        title = "Satyanarayana Pooja (Pournami) Report"
+        if category_filter and category_filter != "satyanarayana_purnima":
+            title = f"Satyanarayana Pooja (Pournami — {label_pooja_category(category_filter, lang)}) Report"
+        return "seva_end_my", title
+    if category_filter == "shashvata":
+        return "shashvata", "Shashvata Pooja Report"
+    if category_filter:
+        variant = "masika" if category_filter == "masika" else "standard"
+        return variant, f"{label_pooja_category(category_filter, lang)} Report"
+    if calendar_filter:
+        return "standard", f"{label_calendar_type(calendar_filter, lang)} Report"
+    return "standard", "Pooja Report"
 
 
 def location_from_settings(settings: dict[str, Any]) -> TempleLocation:
@@ -30,11 +71,27 @@ def generate_monthly_report(
     lang: str = "en",
     only_doubts: bool = False,
     calendar_filter: str = "",
+    category_filter: str = "",
 ) -> dict[str, Any]:
     """Compute all scheduled poojas in Gregorian (year, month) in yyyy-MM-dd format."""
+    effective_category = category_filter
+    effective_calendar = calendar_filter
+    if category_filter in ("sankashta_chaturthi", "satyanarayana_purnima"):
+        effective_calendar = category_filter
+        effective_category = ""
+
+    report_variant, report_title = _resolve_report_meta(
+        effective_category, effective_calendar, lang=lang
+    )
+
     settings = db.get_settings()
     loc = location_from_settings(settings)
-    devotees = db.list_devotees(active_only=True, calendar_type=calendar_filter, sort_by_created=False)
+    devotees = db.list_devotees(
+        active_only=True,
+        calendar_type=effective_calendar,
+        pooja_category=effective_category,
+        sort_by_created=False,
+    )
     overrides = db.get_overrides_for_month(year, month)
 
     rows: list[dict[str, Any]] = []
@@ -76,12 +133,16 @@ def generate_monthly_report(
                 "phone": dev.get("phone", ""),
                 "preferred_language": dev.get("preferred_language", "en"),
                 "pooja_category": dev.get("pooja_category", "shashvata"),
+                "pooja_category_label": label_pooja_category(
+                    dev.get("pooja_category", "shashvata"), lang
+                ),
                 "pooja_name": dev.get("pooja_name", ""),
                 "sankalpa_notes": dev.get("sankalpa_notes", ""),
                 "receipt_number": dev.get("receipt_number", ""),
                 "seva_start_date": seva_start,
                 "seva_duration_months": dev.get("seva_duration_months"),
                 "seva_end_date": seva_end,
+                "seva_end_month_year": format_seva_end_month_year(seva_end, lang),
                 "calendar_type": rule.get("calendar_type", ""),
                 "calendar_type_label": label_calendar_type(rule.get("calendar_type", ""), lang),
                 "rule_summary": occ.rule_summary,
@@ -119,10 +180,16 @@ def generate_monthly_report(
 
     needs_decision_count = sum(1 for r in rows if r["needs_decision"])
     resolved_count = sum(1 for r in rows if r["is_resolved"]) + len(skipped_rows)
+    scheduled_dates = sorted({r["final_date"] for r in rows if r.get("final_date")})
 
     return {
         "year": year,
         "month": month,
+        "pooja_category": category_filter,
+        "calendar_type": calendar_filter,
+        "report_variant": report_variant,
+        "report_title": report_title,
+        "scheduled_dates": scheduled_dates,
         "location": loc,
         "rows": rows,
         "skipped_rows": skipped_rows,
@@ -137,6 +204,32 @@ def generate_report_csv(report: dict[str, Any]) -> str:
     buf = io.StringIO()
     buf.write("\ufeff")
     writer = csv.writer(buf)
+    variant = report.get("report_variant", "standard")
+
+    if variant == "seva_end_my":
+        writer.writerow(["Name", "Gotra", "Nakshatra", "Receipt Number", "Seva End"])
+        for row in report["rows"]:
+            writer.writerow([
+                row["devotee_name"],
+                row["gotra"],
+                row["janma_nakshatra"],
+                row.get("receipt_number", ""),
+                row.get("seva_end_month_year", ""),
+            ])
+        return buf.getvalue()
+
+    if variant == "shashvata":
+        writer.writerow(["Name", "Gotra", "Nakshatra", "Date", "Sankalpa / Family Notes"])
+        for row in report["rows"]:
+            writer.writerow([
+                row["devotee_name"],
+                row["gotra"],
+                row["janma_nakshatra"],
+                row["final_date"],
+                row["sankalpa_notes"],
+            ])
+        return buf.getvalue()
+
     writer.writerow([
         "Pooja Date (yyyy-MM-dd)",
         "Devotee Name",
@@ -147,7 +240,7 @@ def generate_report_csv(report: dict[str, Any]) -> str:
         "Pooja Category",
         "Pooja Name",
         "Receipt No.",
-        "Seva End Date",
+        "Seva End",
         "Calendar Rule",
         "Status",
         "Doubt / Note",
@@ -160,6 +253,11 @@ def generate_report_csv(report: dict[str, Any]) -> str:
             if row["is_resolved"]
             else ("Needs Decision" if row["needs_decision"] else "Confirmed")
         )
+        seva_end_val = (
+            row.get("seva_end_month_year", "")
+            if variant == "masika"
+            else row.get("seva_end_date", "")
+        )
         writer.writerow([
             row["final_date"],
             row["devotee_name"],
@@ -170,7 +268,7 @@ def generate_report_csv(report: dict[str, Any]) -> str:
             row["pooja_category"],
             row["pooja_name"],
             row.get("receipt_number", ""),
-            row.get("seva_end_date", ""),
+            seva_end_val,
             row["rule_summary"],
             status,
             row["doubt_reason"],

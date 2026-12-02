@@ -45,6 +45,7 @@ from app.i18n import (
     NAKSHATRAS,
     ORGANIZATION_TYPES,
     PAKSHAS,
+    POOJA_CATEGORIES,
     SOLAR_MONTHS,
     SUPPORTED_LANGUAGES,
     TITHIS,
@@ -278,6 +279,10 @@ def create_app(
             "organization_types": [
                 {"value": k, "label": labels.get(lang, labels["en"])}
                 for k, labels in ORGANIZATION_TYPES
+            ],
+            "pooja_categories": [
+                {"value": k, "label": labels.get(lang, labels["en"])}
+                for k, labels in POOJA_CATEGORIES
             ],
             "db_mode": db.mode_label,
             "active_page": active_page,
@@ -1290,6 +1295,7 @@ def create_app(
         month: int = Query(default=date.today().month, ge=1, le=12),
         only_doubts: bool = False,
         calendar_type: str = "",
+        pooja_category: str = "",
         msg: str = "",
         error: str = "",
     ) -> HTMLResponse:
@@ -1301,6 +1307,7 @@ def create_app(
             lang=ctx["lang"],
             only_doubts=only_doubts,
             calendar_filter=calendar_type,
+            category_filter=pooja_category,
         )
         email_cfg = email_settings_from_app(ctx["settings"], cfg, ctx["temple_display_name"])
         ctx.update({
@@ -1309,6 +1316,7 @@ def create_app(
             "selected_month": month,
             "only_doubts": only_doubts,
             "selected_cal_type": calendar_type,
+            "selected_pooja_category": pooja_category,
             "email_cfg": email_cfg,
             "msg": msg,
             "error": error,
@@ -1324,6 +1332,7 @@ def create_app(
         subject_override: str = Form(""),
         custom_note: str = Form(""),
         calendar_type: str = Form(""),
+        pooja_category: str = Form(""),
         only_doubts: str = Form(""),
         attach_csv: str = Form(""),
     ) -> Any:
@@ -1345,6 +1354,7 @@ def create_app(
                 lang=ctx["lang"],
                 only_doubts=only_doubts_flag,
                 calendar_filter=calendar_type,
+                category_filter=pooja_category,
             )
             email_msg = build_monthly_report_email(
                 report=report,
@@ -1367,6 +1377,7 @@ def create_app(
                 lang=ctx["lang"],
                 only_doubts=only_doubts_flag,
                 calendar_filter=calendar_type,
+                category_filter=pooja_category,
             )
             ctx.update({
                 "report": report,
@@ -1374,6 +1385,7 @@ def create_app(
                 "selected_month": month,
                 "only_doubts": only_doubts_flag,
                 "selected_cal_type": calendar_type,
+                "selected_pooja_category": pooja_category,
                 "email_cfg": email_cfg,
                 "msg": "",
                 "error": f"Failed to send email: {exc}",
@@ -1381,7 +1393,7 @@ def create_app(
             return templates.TemplateResponse(request, "reports.html", ctx, status_code=400)
 
         return RedirectResponse(
-            url=f"/reports?{urlencode({'year': year, 'month': month, 'msg': 'emailed'})}",
+            url=f"/reports?{urlencode({k: v for k, v in {'year': year, 'month': month, 'calendar_type': calendar_type, 'pooja_category': pooja_category, 'msg': 'emailed'}.items() if v != ''})}",
             status_code=303,
         )
 
@@ -1398,6 +1410,7 @@ def create_app(
         note: str = Form(""),
         apply_same_day: str = Form(""),
         calendar_type: str = Form(""),
+        pooja_category: str = Form(""),
     ) -> Any:
         is_ajax = (
             "application/json" in request.headers.get("accept", "").lower()
@@ -1446,6 +1459,7 @@ def create_app(
                 year,
                 month,
                 calendar_filter=calendar_type,
+                category_filter=pooja_category,
                 only_doubts=True,
                 lang=get_lang(request),
             )
@@ -1497,9 +1511,17 @@ def create_app(
         year: int = Query(default=date.today().year, ge=1900, le=2150),
         month: int = Query(default=date.today().month, ge=1, le=12),
         calendar_type: str = "",
+        pooja_category: str = "",
     ) -> StreamingResponse:
         lang = get_lang(request)
-        report = generate_monthly_report(db, year, month, lang=lang, calendar_filter=calendar_type)
+        report = generate_monthly_report(
+            db,
+            year,
+            month,
+            lang=lang,
+            calendar_filter=calendar_type,
+            category_filter=pooja_category,
+        )
         csv_content = generate_report_csv(report)
         filename = f"varshika_pooja_report_{year}_{month:02d}.csv"
         return StreamingResponse(

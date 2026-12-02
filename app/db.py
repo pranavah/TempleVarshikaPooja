@@ -314,6 +314,7 @@ class DatabaseManager:
         search: str = "",
         active_only: bool = False,
         calendar_type: str = "",
+        pooja_category: str = "",
         sort_by_created: bool = True,
     ) -> list[dict[str, Any]]:
         query: dict[str, Any] = {}
@@ -321,6 +322,8 @@ class DatabaseManager:
             query["active"] = True
         if calendar_type:
             query["schedule.calendar_type"] = calendar_type
+        if pooja_category:
+            query["pooja_category"] = pooja_category
         cursor = self.db["devotees"].find(query)
         if sort_by_created:
             cursor = cursor.sort([("created_at", -1), ("_id", -1)])

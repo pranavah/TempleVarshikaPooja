@@ -497,6 +497,16 @@ ORGANIZATION_TYPES = [
     ("other", {"en": "Other", "kn": "ಇತರ", "sa": "अन्यत्"}),
 ]
 
+POOJA_CATEGORIES: list[tuple[str, dict[str, str]]] = [
+    ("shashvata", {"en": "Shashvata Pooja", "kn": "ಶಾಶ್ವತ ಪೂಜೆ", "sa": "शाश्वत पूजा"}),
+    ("varshika", {"en": "Varshika Pooja", "kn": "ವಾರ್ಷಿಕ ಪೂಜೆ", "sa": "वार्षिक पूजा"}),
+    ("masika", {"en": "Masika Pooja", "kn": "ಮಾಸಿಕ ಪೂಜೆ", "sa": "मासिक पूजा"}),
+    ("pradosha", {"en": "Pradosha Pooja", "kn": "ಪ್ರದೋಷ ಪೂಜೆ", "sa": "प्रदोष पूजा"}),
+    ("saptahika", {"en": "Saptahika Pooja", "kn": "ಸಾಪ್ತಾಹಿಕ ಪೂಜೆ", "sa": "साप्ताहिक पूजा"}),
+    ("sankashta_chaturthi", {"en": "Sankashta Hara Chaturthi Pooja", "kn": "ಸಂಕಷ್ಟಹರ ಚತುರ್ಥಿ ಪೂಜೆ", "sa": "सङ्कष्टहर चतुर्थी पूजा"}),
+    ("satyanarayana_purnima", {"en": "Satyanarayana Pooja (Pournami)", "kn": "ಸತ್ಯನಾರಾಯಣ ಪೂಜೆ (ಹುಣ್ಣಿಮೆ)", "sa": "सत्यनारायण पूजा (पूर्णिमा)"}),
+]
+
 
 def label_organization_type(org_type: str, lang: str = "en") -> str:
     lang = lang if lang in SUPPORTED_LANGUAGES else "en"
@@ -512,3 +522,11 @@ def label_calendar_type(cal_type: str, lang: str = "en") -> str:
         if key == cal_type:
             return labels.get(lang, labels["en"])
     return cal_type
+
+
+def label_pooja_category(category: str, lang: str = "en") -> str:
+    lang = lang if lang in SUPPORTED_LANGUAGES else "en"
+    for key, labels in POOJA_CATEGORIES:
+        if key == category:
+            return labels.get(lang, labels["en"])
+    return category
