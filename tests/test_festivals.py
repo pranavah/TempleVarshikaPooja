@@ -272,3 +272,122 @@ def test_panchanga_explorer_route_renders_observances(tmp_path: Path):
     assert "Mahaabhishekam to Sri Varasiddhi Vinaayaka Swami" in r_nov.text
     assert "Neeru Tumbo Habba" in r_nov.text
     assert "Kaartika Somavaara" in r_nov.text
+
+
+def test_devotee_entry_on_specific_festival_day(tmp_path: Path):
+    client = _make_client(tmp_path)
+    resp = client.post(
+        "/login",
+        data={"username": "admin", "password": "secret123"},
+        follow_redirects=False,
+    )
+    assert resp.status_code == 303
+
+    # Form page includes festival calendar_type and festival_key options
+    form_page = client.get("/devotees/new")
+    assert form_page.status_code == 200
+    assert 'value="festival"' in form_page.text
+    assert 'id="festival_key"' in form_page.text
+    assert "Sri Varasiddhi Vinaayaka Vrata" in form_page.text
+
+    # Invalid festival_key fails validation cleanly
+    bad = client.post(
+        "/devotees/new",
+        data={
+            "name": "Bad Festival",
+            "calendar_type": "festival",
+            "festival_key": "not_a_real_festival",
+        },
+    )
+    assert bad.status_code == 400
+
+    # Register pooja on Sri Varasiddhi Vinaayaka Vrata
+    created = client.post(
+        "/devotees/new",
+        data={
+            "name": "Ganesha Seva Devotee",
+            "preferred_language": "kn",
+            "pooja_category": "varshika",
+            "pooja_name": "",
+            "active": "true",
+            "calendar_type": "festival",
+            "festival_key": "sri_varasiddhi_vinaayaka_vrata",
+        },
+        follow_redirects=False,
+    )
+    assert created.status_code == 303
+
+    # Verify edit form preserves festival_key and list shows summary
+    devs = client.get("/devotees?q=Ganesha+Seva+Devotee")
+    assert devs.status_code == 200
+    assert "Festival Day: Sri Varasiddhi Vinaayaka Vrata" in devs.text
+
+    # Monthly report for Sept 2026 resolves to exact Dharma Sindhu date (2026-09-14)
+    rep_sep = client.get("/reports?year=2026&month=9")
+    assert rep_sep.status_code == 200
+    assert "Ganesha Seva Devotee" in rep_sep.text
+    assert "2026-09-14" in rep_sep.text
+
+    # Live preview API resolves using prepared festival engine
+    prev_vv = client.get(
+        "/api/preview-rule?year=2026&calendar_type=festival&festival_key=sri_varasiddhi_vinaayaka_vrata"
+    )
+    assert prev_vv.status_code == 200
+    assert [o["date"] for o in prev_vv.json()["occurrences"]] == ["2026-09-14"]
+
+    prev_rn = client.get(
+        "/api/preview-rule?year=2026&calendar_type=festival&festival_key=chandramana_sri_rama_navami"
+    )
+    assert prev_rn.status_code == 200
+    assert [o["date"] for o in prev_rn.json()["occurrences"]] == ["2026-03-26"]
+
+    prev_ms = client.get(
+        "/api/preview-rule?year=2026&calendar_type=festival&festival_key=maasa_shivaraatri"
+    )
+    assert prev_ms.status_code == 200
+    # 2026 has 11 Maasa Shivaraatris (including Adhika Jyeshtha on Jun 13) + 1 Mahaa Shivaraatri (Feb 15)
+    assert len(prev_ms.json()["occurrences"]) == 11
+
+    prev_maha = client.get(
+        "/api/preview-rule?year=2026&calendar_type=festival&festival_key=mahaa_shivaraatri"
+    )
+    assert prev_maha.status_code == 200
+    assert [o["date"] for o in prev_maha.json()["occurrences"]] == ["2026-02-15"]
+
+    prev_ks = client.get(
+        "/api/preview-rule?year=2026&calendar_type=festival&festival_key=kone_kaartika_somavaara"
+    )
+    assert prev_ks.status_code == 200
+    assert [o["date"] for o in prev_ks.json()["occurrences"]] == ["2026-12-07"]
+
+
+def test_mahaganapati_sahasra_modaka_homa_sunday_rule(tmp_path: Path):
+    # 2026: Vrata 2026-09-14 (Mon) .. Ananta 2026-09-25 (Fri) -> Sunday 2026-09-20
+    sep26 = get_month_observances(2026, 9, LOC)
+    assert _dates_for_badge(sep26, "Mahaganapati Sahasra Modaka Homa") == ["2026-09-20"]
+
+    # 2021: Ananta Chaturdashi falls on Sunday (2021-09-19); Homa falls before it on 2021-09-12
+    sep21 = get_month_observances(2021, 9, LOC)
+    assert _dates_for_badge(sep21, "Mahaganapati Sahasra Modaka Homa") == ["2021-09-12"]
+
+    # 2022: Crosses month boundary (Vrata Aug 31 .. Ananta Sep 9) -> Sunday Sep 4
+    aug22 = get_month_observances(2022, 8, LOC)
+    sep22 = get_month_observances(2022, 9, LOC)
+    assert _dates_for_badge(aug22, "Mahaganapati Sahasra Modaka Homa") == []
+    assert _dates_for_badge(sep22, "Mahaganapati Sahasra Modaka Homa") == ["2022-09-04"]
+
+    # 2030: Vrata falls on Sunday (2030-09-01); Homa is Sunday strictly between (2030-09-08)
+    sep30 = get_month_observances(2030, 9, LOC)
+    assert _dates_for_badge(sep30, "Mahaganapati Sahasra Modaka Homa") == ["2030-09-08"]
+
+    # Register devotee via UI form & verify Panchanga Explorer and /api/preview-rule
+    client = _make_client(tmp_path)
+    client.post("/login", data={"username": "admin", "password": "secret123"}, follow_redirects=False)
+    r_panch = client.get("/panchanga?year=2026&month=9")
+    assert "Mahaganapati Sahasra Modaka Homa" in r_panch.text
+
+    prev = client.get(
+        "/api/preview-rule?year=2026&calendar_type=festival&festival_key=mahaganapati_sahasra_modaka_homa"
+    )
+    assert prev.status_code == 200
+    assert [o["date"] for o in prev.json()["occurrences"]] == ["2026-09-20"]

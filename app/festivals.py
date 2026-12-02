@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, timedelta
+from functools import lru_cache
 from typing import Any
 
 from app.i18n import label_lunar_month, label_paksha, label_solar_month, label_weekday
@@ -470,10 +471,23 @@ def get_month_observances(
         matching_ananta = [ad for ad in ananta_dates if 7 <= (ad - vd).days <= 14]
         end_d = min(matching_ananta) if matching_ananta else (vd + timedelta(days=10))
         cur = vd
+        sundays_before_ananta: list[date] = []
         while cur <= end_d:
             if cur in target_dates:
                 _add_badge(day_badges, cur.strftime("%Y-%m-%d"), "Sri Ganeshotsavam", "span")
+            if cur < end_d and cur.weekday() == 6:
+                sundays_before_ananta.append(cur)
             cur += timedelta(days=1)
+        if sundays_before_ananta:
+            strict_between = [s for s in sundays_before_ananta if s > vd]
+            homa_day = strict_between[-1] if strict_between else sundays_before_ananta[-1]
+            if homa_day in target_dates:
+                _add_badge(
+                    day_badges,
+                    homa_day.strftime("%Y-%m-%d"),
+                    "Mahaganapati Sahasra Modaka Homa",
+                    "utsava",
+                )
 
     prathama_dates: list[date] = []
     for s_jd, e_jd, _, _ in _collect_tithi_intervals(sorted_dates, window_map, 7, 1):
@@ -586,3 +600,164 @@ def get_month_observances(
         "point_events": point_events,
         "spans": spans_summary,
     }
+
+
+# Canonical ordered list of selectable festival/observance days matching get_month_observances() badges
+FESTIVAL_CATALOG: list[dict[str, str]] = [
+    {"key": "chandramaana_yugadi", "label": "Chandramaana Yugadi"},
+    {"key": "chandramana_sri_rama_navami", "label": "Chandramana Sri Rama Navami"},
+    {"key": "sri_ramanuja_jayanti", "label": "Sri Ramanuja Jayanti"},
+    {"key": "sri_hanumajjayanti", "label": "Sri Hanumajjayanti"},
+    {"key": "soura_yugadi", "label": "Soura Yugadi"},
+    {"key": "akshaya_trutiya", "label": "Akshaya Trutiya"},
+    {"key": "sri_shankara_jayanti", "label": "Sri Shankara Jayanti"},
+    {"key": "sri_narasimha_jayanti", "label": "Sri Narasimha Jayanti"},
+    {"key": "shanishvara_jayanti", "label": "Shanishvara Jayanti"},
+    {"key": "dakshinaayana_punyakaala", "label": "Dakshinaayana Punyakaala"},
+    {"key": "prathama_ekadashi", "label": "Prathama Ekadashi"},
+    {"key": "guru_purnima", "label": "Guru Purnima"},
+    {"key": "chamundeshwari_janmotsava", "label": "Chamundeshwari Janmotsava"},
+    {"key": "naagara_panchami", "label": "Naagara Panchami"},
+    {"key": "varamahalakshmi_vrata", "label": "Varamahalakshmi Vrata"},
+    {"key": "shraavana_somavaara", "label": "Shraavana Somavaara"},
+    {"key": "shraavana_shanivaara", "label": "Shraavana Shanivaara"},
+    {"key": "rig_upaakarma", "label": "Rig Upaakarma"},
+    {"key": "yajurveda_upaakarma", "label": "Yajurveda Upaakarma"},
+    {"key": "sri_krishna_janmashtami", "label": "Sri Krishna Janmashtami"},
+    {"key": "sri_krishna_jayanti", "label": "Sri Krishna Jayanti"},
+    {"key": "saamaveda_upaakarma", "label": "Saamaveda Upaakarma"},
+    {"key": "sri_svarna_gouri_vrata", "label": "Sri Svarna Gouri Vrata"},
+    {"key": "sri_varasiddhi_vinaayaka_vrata", "label": "Sri Varasiddhi Vinaayaka Vrata"},
+    {"key": "rishi_panchami", "label": "Rishi Panchami"},
+    {"key": "vaamana_jayanti", "label": "Vaamana Jayanti"},
+    {"key": "ananta_chaturdashi", "label": "Ananta Chaturdashi"},
+    {"key": "sri_ganeshotsavam", "label": "Sri Ganeshotsavam"},
+    {"key": "mahaganapati_sahasra_modaka_homa", "label": "Mahaganapati Sahasra Modaka Homa"},
+    {"key": "mahaalaya_paksha_aarambha", "label": "Mahaalaya Paksha Aarambha"},
+    {"key": "mahaalaya_amavasya", "label": "Mahaalaya Amavasya"},
+    {"key": "sharannavaraatri_utsavam", "label": "Sharannavaraatri Utsavam"},
+    {"key": "sarasvati_pooje", "label": "Sarasvati Pooje"},
+    {"key": "durga_ashtami", "label": "Durga Ashtami"},
+    {"key": "mahaa_navami", "label": "Mahaa Navami"},
+    {"key": "ayudha_pooje", "label": "Ayudha Pooje"},
+    {"key": "vijaya_dashami", "label": "Vijaya Dashami"},
+    {"key": "vijaya_dashami_utsavam", "label": "Vijaya Dashami Utsavam"},
+    {"key": "dhanvantri_trayodashi", "label": "Dhanvantri Trayodashi"},
+    {"key": "neeru_tumbo_habba", "label": "Neeru Tumbo Habba"},
+    {"key": "naraka_chaturdashi", "label": "Naraka Chaturdashi"},
+    {"key": "mahaabhishekam_vinayaka", "label": "Mahaabhishekam to Sri Varasiddhi Vinaayaka Swami"},
+    {"key": "dhanalakshmi_pooja", "label": "Dhanalakshmi Pooja"},
+    {"key": "deepaavali_amavasye", "label": "Deepaavali Amavasye"},
+    {"key": "bali_paadyami", "label": "Bali Paadyami"},
+    {"key": "kaartika_somavaara", "label": "Kaartika Somavaara"},
+    {"key": "kone_kaartika_somavaara", "label": "Kone Kaartika Somavaara"},
+    {"key": "skanda_shashti", "label": "Skanda Shashti"},
+    {"key": "utthaana_dvaadashi", "label": "Utthaana Dvaadashi"},
+    {"key": "kumaara_shashti", "label": "Kumaara Shashti"},
+    {"key": "dhanurmaasa_praarambha", "label": "Dhanurmaasa Praarambha"},
+    {"key": "dhanurmaasa", "label": "Dhanurmaasa"},
+    {"key": "vaikuntha_ekaadashi", "label": "Vaikuntha Ekaadashi"},
+    {"key": "sri_hanumadvrata", "label": "Sri Hanumadvrata"},
+    {"key": "dhanurmaasa_poojaa_samaapti", "label": "Dhanurmaasa Poojaa Samaapti"},
+    {"key": "bhogi_habba", "label": "Bhogi Habba"},
+    {"key": "makara_sankramana", "label": "Makara Sankramana"},
+    {"key": "uttaraayana_punyakaala", "label": "Uttaraayana Punyakaala"},
+    {"key": "sri_thyagaraja_aaraadhana", "label": "Sri Thyagaraja Aaraadhana"},
+    {"key": "sri_panchami", "label": "Sri Panchami"},
+    {"key": "pratisthaapana_varshikotsava", "label": "Pratisthaapana Varshikotsava"},
+    {"key": "ratha_saptami", "label": "Ratha Saptami"},
+    {"key": "mahaa_shivaraatri", "label": "Mahaa Shivaraatri"},
+    {"key": "maasa_shivaraatri", "label": "Maasa Shivaraatri"},
+    {"key": "yugaadi_amavasye", "label": "Yugaadi Amavasye"},
+    {"key": "mesha_sankramana", "label": "Mesha Sankramana"},
+    {"key": "vrishabha_sankramana", "label": "Vrishabha Sankramana"},
+    {"key": "mithuna_sankramana", "label": "Mithuna Sankramana"},
+    {"key": "karkataka_sankramana", "label": "Karkataka Sankramana"},
+    {"key": "simha_sankramana", "label": "Simha Sankramana"},
+    {"key": "kanya_sankramana", "label": "Kanya Sankramana"},
+    {"key": "tula_sankramana", "label": "Tula Sankramana"},
+    {"key": "vrischika_sankramana", "label": "Vrischika Sankramana"},
+    {"key": "dhanu_sankramana", "label": "Dhanu Sankramana"},
+    {"key": "kumbha_sankramana", "label": "Kumbha Sankramana"},
+    {"key": "meena_sankramana", "label": "Meena Sankramana"},
+]
+
+FESTIVAL_BY_KEY: dict[str, str] = {item["key"]: item["label"] for item in FESTIVAL_CATALOG}
+FESTIVAL_BY_LOWER_NAME: dict[str, str] = {
+    item["label"].lower(): item["key"] for item in FESTIVAL_CATALOG
+}
+
+
+def resolve_festival_key(raw: str | None) -> str:
+    """Resolve either a canonical festival_key or a festival display name to its key."""
+    s = str(raw or "").strip()
+    if not s:
+        return ""
+    low = s.lower()
+    if low in FESTIVAL_BY_KEY:
+        return low
+    if low in FESTIVAL_BY_LOWER_NAME:
+        return FESTIVAL_BY_LOWER_NAME[low]
+    slug = low.replace(" ", "_").replace("-", "_")
+    if slug in FESTIVAL_BY_KEY:
+        return slug
+    return ""
+
+
+def get_festival_label(festival_key: str) -> str:
+    resolved = resolve_festival_key(festival_key)
+    return FESTIVAL_BY_KEY.get(resolved, festival_key)
+
+
+@lru_cache(maxsize=256)
+def _cached_month_day_badges(
+    year: int,
+    month: int,
+    city: str,
+    latitude: float,
+    longitude: float,
+    elevation: float,
+    timezone: str,
+    ayanamsa: str,
+    solar_rule: str,
+) -> dict[str, list[str]]:
+    loc = TempleLocation(
+        city=city,
+        latitude=latitude,
+        longitude=longitude,
+        elevation=elevation,
+        timezone=timezone,
+        ayanamsa=ayanamsa,
+        solar_rule=solar_rule,
+    )
+    obs = get_month_observances(year, month, loc, lang="en")
+    return {
+        ds: [b["name"] for b in badges]
+        for ds, badges in obs["day_badges"].items()
+    }
+
+
+def resolve_festival_dates_for_month(
+    festival_key_or_name: str,
+    year: int,
+    month: int,
+    loc: TempleLocation,
+) -> list[str]:
+    """Return sorted yyyy-MM-dd dates in (year, month) for the selected festival,
+    calculated using the exact Dharma Sindhu / Nirnaya Sindhu Panchanga Explorer engine."""
+    key = resolve_festival_key(festival_key_or_name)
+    if not key:
+        return []
+    target_name = FESTIVAL_BY_KEY[key]
+    day_badges = _cached_month_day_badges(
+        year,
+        month,
+        loc.city,
+        loc.latitude,
+        loc.longitude,
+        loc.elevation,
+        loc.timezone,
+        loc.ayanamsa,
+        loc.solar_rule,
+    )
+    return sorted(ds for ds, names in day_badges.items() if target_name in names)

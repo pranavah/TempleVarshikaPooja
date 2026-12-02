@@ -12,6 +12,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
+from app.festivals import FESTIVAL_CATALOG
 from app.i18n import (
     GREGORIAN_MONTHS,
     LUNAR_MONTHS,
@@ -56,6 +57,7 @@ TEMPLATE_COLUMNS = [
     "adhika_preference",
     "pradosha_paksha",
     "selected_dates",
+    "festival_key",
 ]
 
 # Backward-compatible alias
@@ -78,6 +80,7 @@ DROPDOWN_OPTIONS: dict[str, list[str]] = {
         "satyanarayana_purnima",
         "pradosha_pooja",
         "weekly",
+        "festival",
     ],
     "frequency": ["yearly", "monthly", "weekly", "fortnightly"],
     "month_scope": ["all", "every_lunar", "every_solar", "lunar", "solar", "gregorian"],
@@ -93,6 +96,7 @@ DROPDOWN_OPTIONS: dict[str, list[str]] = {
     "weekday_occurrence": ["1", "2", "3", "4", "5", "Last"],
     "adhika_preference": ["nija", "both", "adhika", "ask"],
     "pradosha_paksha": ["both", "shukla", "krishna"],
+    "festival_key": [item["label"] for item in FESTIVAL_CATALOG],
 }
 
 SAMPLE_ROWS = [
@@ -262,10 +266,22 @@ class BulkRowError:
 
 
 @dataclass
+class BulkSkippedRow:
+    row_num: int
+    name: str
+    phone: str
+    pooja_name: str
+    calendar_type: str
+    reason: str
+    doc: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
 class BulkParseResult:
     valid_docs: list[dict[str, Any]] = field(default_factory=list)
     row_numbers: list[int] = field(default_factory=list)
     errors: list[BulkRowError] = field(default_factory=list)
+    skipped_rows: list[BulkSkippedRow] = field(default_factory=list)
     skipped_duplicates: int = 0
     total_rows: int = 0
 
@@ -401,6 +417,16 @@ def _normalize_mapped(val: str, mapping: dict[str, str], field_label: str) -> st
     raise ValueError(f"Unrecognized {field_label}: '{cleaned}'")
 
 
+def _normalize_month_csv(val: str, mapping: dict[str, str], field_label: str) -> tuple[str, list[str]]:
+    """Parse single or comma/semicolon-separated month names/numbers into (first, list)."""
+    cleaned = val.strip()
+    if not cleaned:
+        return "", []
+    parts = [p.strip() for p in cleaned.replace(";", ",").split(",") if p.strip()]
+    resolved = [_normalize_mapped(p, mapping, field_label) for p in parts]
+    return resolved[0], resolved
+
+
 def _validate_rule_completeness(doc: dict[str, Any]) -> None:
     sched = doc["schedule"]
     cal = sched["calendar_type"]
@@ -442,6 +468,9 @@ def _validate_rule_completeness(doc: dict[str, Any]) -> None:
     elif cal == "weekly":
         if sched.get("weekday") is None:
             raise ValueError("weekday is required for weekly")
+    elif cal == "festival":
+        if not sched.get("festival_key"):
+            raise ValueError("festival_key is required for festival")
     if cal in ("weekly", "sankashta_chaturthi"):
         if scope == "lunar" and not sched.get("lunar_month"):
             raise ValueError("lunar_month is required when month_scope is 'lunar'")
@@ -465,7 +494,8 @@ def _process_row_dicts(
     skip_duplicates: bool,
 ) -> BulkParseResult:
     result = BulkParseResult()
-    seen_keys = set(existing_keys) if existing_keys else set()
+    db_keys = set(existing_keys) if existing_keys else set()
+    file_key_row: dict[tuple[str, str, str], int] = {}
 
     for idx, norm_row in rows_iter:
         if not any(norm_row.values()):
@@ -490,6 +520,10 @@ def _process_row_dicts(
             raw_active = norm_row.get("active", "true").lower()
             active_str = "false" if raw_active in {"false", "0", "no", "inactive", "paused"} else "true"
 
+            lm_first, lm_list = _normalize_month_csv(norm_row.get("lunar_month", ""), _LUNAR_MAP, "lunar_month")
+            sm_first, sm_list = _normalize_month_csv(norm_row.get("solar_month", ""), _SOLAR_MAP, "solar_month")
+            gm_first, gm_list = _normalize_month_csv(norm_row.get("gregorian_month", ""), _GREG_MAP, "gregorian_month")
+
             form_data: dict[str, Any] = {
                 "name": row_name,
                 "gotra": norm_row.get("gotra", ""),
@@ -510,9 +544,12 @@ def _process_row_dicts(
                 "calendar_type": (norm_row.get("calendar_type") or "lunar_tithi").lower(),
                 "frequency": (norm_row.get("frequency") or "yearly").lower(),
                 "month_scope": (norm_row.get("month_scope") or "all").lower(),
-                "lunar_month": _normalize_mapped(norm_row.get("lunar_month", ""), _LUNAR_MAP, "lunar_month"),
-                "solar_month": _normalize_mapped(norm_row.get("solar_month", ""), _SOLAR_MAP, "solar_month"),
-                "gregorian_month": _normalize_mapped(norm_row.get("gregorian_month", ""), _GREG_MAP, "gregorian_month"),
+                "lunar_month": lm_first,
+                "solar_month": sm_first,
+                "gregorian_month": gm_first,
+                "lunar_months": lm_list,
+                "solar_months": sm_list,
+                "gregorian_months": gm_list,
                 "gregorian_day": norm_row.get("gregorian_day", ""),
                 "solar_tedi": norm_row.get("solar_tedi", ""),
                 "paksha": _normalize_mapped(raw_paksha, _PAKSHA_MAP, "paksha"),
@@ -523,16 +560,32 @@ def _process_row_dicts(
                 "adhika_preference": (norm_row.get("adhika_preference") or "nija").lower(),
                 "pradosha_paksha": (norm_row.get("pradosha_paksha") or "both").lower(),
                 "selected_dates": norm_row.get("selected_dates", ""),
+                "festival_key": norm_row.get("festival_key", ""),
             }
 
             doc = build_devotee_doc_from_form(form_data)
             _validate_rule_completeness(doc)
 
             dkey = devotee_dedup_key(doc)
-            if skip_duplicates and dkey in seen_keys:
+            if skip_duplicates and (dkey in db_keys or dkey in file_key_row):
+                if dkey in db_keys:
+                    reason = "Matches existing registration in database (Name + Phone + Calendar Type)"
+                else:
+                    reason = f"Duplicate of earlier row #{file_key_row[dkey]} in uploaded file"
                 result.skipped_duplicates += 1
+                result.skipped_rows.append(
+                    BulkSkippedRow(
+                        row_num=idx,
+                        name=doc.get("name", ""),
+                        phone=doc.get("phone", ""),
+                        pooja_name=doc.get("pooja_name", ""),
+                        calendar_type=doc.get("schedule", {}).get("calendar_type", ""),
+                        reason=reason,
+                        doc=doc,
+                    )
+                )
                 continue
-            seen_keys.add(dkey)
+            file_key_row.setdefault(dkey, idx)
 
             result.valid_docs.append(doc)
             result.row_numbers.append(idx)

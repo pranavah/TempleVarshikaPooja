@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -64,8 +65,8 @@ from app.email_service import (
     parse_recipients,
     send_email_message,
 )
-from app.festivals import get_month_observances
-from app.models import build_devotee_doc_from_form
+from app.festivals import FESTIVAL_CATALOG, get_month_observances
+from app.models import DevoteePayload, build_devotee_doc_from_form
 from app.panchanga import (
     compute_month_days_cached,
     get_day_details,
@@ -278,6 +279,7 @@ def create_app(
             "weekdays": [
                 {"value": k, "label": v.get(lang, v["en"])} for k, v in WEEKDAYS.items()
             ],
+            "festivals_list": FESTIVAL_CATALOG,
             "devotee_languages": DEVOTEE_PREFERRED_LANGUAGES,
             "label_lunar_month": lambda m: label_lunar_month(m, lang),
             "label_solar_month": lambda m: label_solar_month(m, lang),
@@ -733,8 +735,11 @@ def create_app(
         ctx.update({
             "result": None,
             "preview_rows": [],
+            "skipped_preview_rows": [],
             "inserted_count": 0,
+            "forced_inserted_count": 0,
             "skip_duplicates": True,
+            "force_import": False,
             "dry_run": False,
         })
         return templates.TemplateResponse(request, "bulk_import.html", ctx)
@@ -745,6 +750,7 @@ def create_app(
         upload_file: UploadFile | None = File(default=None),
         csv_file: UploadFile | None = File(default=None),
         skip_duplicates: str = Form(""),
+        force_import: str = Form(""),
         dry_run: str = Form(""),
     ) -> Any:
         auth = require_admin_or_redirect(request)
@@ -755,7 +761,8 @@ def create_app(
         if target_file is None:
             raise HTTPException(status_code=400, detail="Please upload an .xlsx or .csv file.")
 
-        skip_dups = skip_duplicates.lower() in {"1", "true", "on", "yes"}
+        is_force = force_import.lower() in {"1", "true", "on", "yes"}
+        skip_dups = (not is_force) and (skip_duplicates.lower() in {"1", "true", "on", "yes"})
         is_dry_run = dry_run.lower() in {"1", "true", "on", "yes"}
         raw_bytes = await target_file.read()
 
@@ -786,12 +793,68 @@ def create_app(
             }
             for row_num, doc in zip(result.row_numbers, result.valid_docs)
         ]
+        skipped_preview_rows = [
+            {
+                "row_num": sr.row_num,
+                "name": sr.name,
+                "phone": sr.phone,
+                "pooja_name": sr.pooja_name,
+                "calendar_type": sr.calendar_type,
+                "reason": sr.reason,
+                "doc": sr.doc,
+                "doc_json": json.dumps(sr.doc, ensure_ascii=False),
+                "rule_summary": summarize_rule(sr.doc.get("schedule", {}), ctx["lang"]),
+            }
+            for sr in result.skipped_rows
+        ]
         ctx.update({
             "result": result,
             "preview_rows": preview_rows,
+            "skipped_preview_rows": skipped_preview_rows,
             "inserted_count": inserted_count,
+            "forced_inserted_count": 0,
             "skip_duplicates": skip_dups,
+            "force_import": is_force,
             "dry_run": is_dry_run,
+        })
+        return templates.TemplateResponse(request, "bulk_import.html", ctx)
+
+    @app.post("/devotees/import/force", response_class=HTMLResponse)
+    async def devotee_bulk_force_import(request: Request) -> Any:
+        auth = require_admin_or_redirect(request)
+        if isinstance(auth, RedirectResponse):
+            return auth
+
+        form_data = await request.form()
+        raw_docs = form_data.getlist("force_docs")
+        valid_forced: list[dict[str, Any]] = []
+        for raw_item in raw_docs:
+            try:
+                loaded = json.loads(str(raw_item))
+                validated = DevoteePayload.model_validate(loaded).model_dump()
+                valid_forced.append(validated)
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"Invalid skipped row payload: {exc}")
+
+        forced_count = db.create_devotees_bulk(valid_forced) if valid_forced else 0
+        ctx = base_ctx(request, "devotees")
+        preview_rows = [
+            {
+                "row_num": idx,
+                "doc": doc,
+                "rule_summary": summarize_rule(doc.get("schedule", {}), ctx["lang"]),
+            }
+            for idx, doc in enumerate(valid_forced, start=1)
+        ]
+        ctx.update({
+            "result": None,
+            "preview_rows": preview_rows,
+            "skipped_preview_rows": [],
+            "inserted_count": 0,
+            "forced_inserted_count": forced_count,
+            "skip_duplicates": True,
+            "force_import": False,
+            "dry_run": False,
         })
         return templates.TemplateResponse(request, "bulk_import.html", ctx)
 
@@ -820,6 +883,7 @@ def create_app(
                 "nakshatra": 7,
                 "weekday": 5,
                 "adhika_preference": "nija",
+                "festival_key": "chandramaana_yugadi",
             },
         }
         ctx["is_edit"] = False
@@ -834,6 +898,9 @@ def create_app(
         form_data = await request.form()
         form = dict(form_data)
         form["selected_dates"] = form_data.getlist("selected_dates")
+        form["lunar_months"] = form_data.getlist("lunar_months")
+        form["solar_months"] = form_data.getlist("solar_months")
+        form["gregorian_months"] = form_data.getlist("gregorian_months")
         try:
             doc = build_devotee_doc_from_form(form)
         except Exception as exc:
@@ -876,6 +943,9 @@ def create_app(
         form_data = await request.form()
         form = dict(form_data)
         form["selected_dates"] = form_data.getlist("selected_dates")
+        form["lunar_months"] = form_data.getlist("lunar_months")
+        form["solar_months"] = form_data.getlist("solar_months")
+        form["gregorian_months"] = form_data.getlist("gregorian_months")
         try:
             doc = build_devotee_doc_from_form(form)
         except Exception as exc:
@@ -936,17 +1006,40 @@ def create_app(
         pradosha_paksha: str = "both",
         pradosha_mode: str = "recurring",
         selected_dates: str = "",
+        festival_key: str = "",
+        lunar_months: str = "",
+        solar_months: str = "",
+        gregorian_months: str = "",
     ) -> JSONResponse:
         lang = get_lang(request)
         loc = location_from_settings(db.get_settings())
         sel_list = [x.strip() for x in selected_dates.split(",") if x.strip()]
+        is_weekly = calendar_type == "weekly"
+        lm_list = (
+            [int(x.strip()) for x in lunar_months.split(",") if x.strip().isdigit()]
+            if is_weekly and month_scope == "lunar"
+            else []
+        )
+        sm_list = (
+            [int(x.strip()) for x in solar_months.split(",") if x.strip().isdigit()]
+            if is_weekly and month_scope == "solar"
+            else []
+        )
+        gm_list = (
+            [int(x.strip()) for x in gregorian_months.split(",") if x.strip().isdigit()]
+            if is_weekly and month_scope == "gregorian"
+            else []
+        )
         rule = {
             "calendar_type": calendar_type,
             "frequency": frequency,
             "month_scope": month_scope,
-            "lunar_month": lunar_month,
-            "solar_month": solar_month,
-            "gregorian_month": gregorian_month,
+            "lunar_month": lm_list[0] if lm_list else lunar_month,
+            "solar_month": sm_list[0] if sm_list else solar_month,
+            "gregorian_month": gm_list[0] if gm_list else gregorian_month,
+            "lunar_months": lm_list,
+            "solar_months": sm_list,
+            "gregorian_months": gm_list,
             "gregorian_day": gregorian_day,
             "solar_tedi": solar_tedi,
             "paksha": paksha,
@@ -958,6 +1051,7 @@ def create_app(
             "pradosha_paksha": pradosha_paksha,
             "pradosha_mode": pradosha_mode,
             "selected_dates": sel_list,
+            "festival_key": festival_key,
         }
         all_occurrences: list[dict[str, Any]] = []
         for m in range(1, 13):

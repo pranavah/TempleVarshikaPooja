@@ -466,3 +466,63 @@ def test_day_details_yoga_karana_kaala_and_muhurtas() -> None:
     assert wed is not None
     assert "Godhuli Muhurta" in wed["sumuhurtha"]["name"]
     assert len(wed["durmuhurthas"]) == 1
+
+
+def test_weekly_multiple_months_selection() -> None:
+    # Last Sunday (weekday=6, weekday_occurrence=-1) of every alternate Gregorian month (Jan, Mar, May, Jul, Sep, Nov)
+    rule_greg = {
+        "calendar_type": "weekly",
+        "frequency": "monthly",
+        "month_scope": "gregorian",
+        "gregorian_months": [1, 3, 5, 7, 9, 11],
+        "weekday": 6,
+        "weekday_occurrence": -1,
+    }
+    found = []
+    for m in range(1, 13):
+        occs = resolve_rule_for_month(rule_greg, 2026, m, LOC)
+        found.extend([o.date_str for o in occs])
+    assert found == [
+        "2026-01-25",
+        "2026-03-29",
+        "2026-05-31",
+        "2026-07-26",
+        "2026-09-27",
+        "2026-11-29",
+    ]
+
+    # Last Sunday of selected alternate Lunar months (Chaitra=1, Jyeshtha=3, Shravana=5, Ashvayuja=7, Margashira=9, Magha=11)
+    rule_lunar = {
+        "calendar_type": "weekly",
+        "frequency": "monthly",
+        "month_scope": "lunar",
+        "lunar_months": [1, 3, 5, 7, 9, 11],
+        "weekday": 6,
+        "weekday_occurrence": -1,
+        "adhika_preference": "nija",
+    }
+    lunar_dates = []
+    for m in range(1, 13):
+        for o in resolve_rule_for_month(rule_lunar, 2026, m, LOC):
+            lunar_dates.append(o.date_str)
+            assert date.fromisoformat(o.date_str).weekday() == 6
+    # Margashira (9) spans Dec 10, 2026 - Jan 8, 2027 so its last Sunday falls on 2027-01-03
+    assert len(lunar_dates) == 5
+    jan27_occs = resolve_rule_for_month(rule_lunar, 2027, 1, LOC)
+    assert [o.date_str for o in jan27_occs] == ["2027-01-03"]
+
+    # Selected Solar months (Mesha=1, Simha=5, Dhanu=9)
+    rule_solar = {
+        "calendar_type": "weekly",
+        "frequency": "monthly",
+        "month_scope": "solar",
+        "solar_months": [1, 5, 9],
+        "weekday": 6,
+        "weekday_occurrence": -1,
+    }
+    solar_dates = []
+    for m in range(1, 13):
+        for o in resolve_rule_for_month(rule_solar, 2026, m, LOC):
+            solar_dates.append(o.date_str)
+            assert date.fromisoformat(o.date_str).weekday() == 6
+    assert len(solar_dates) == 3

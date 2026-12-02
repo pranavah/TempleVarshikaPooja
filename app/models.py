@@ -21,6 +21,7 @@ CalendarType = Literal[
     "satyanarayana_purnima",
     "pradosha_pooja",
     "weekly",
+    "festival",
 ]
 
 
@@ -31,6 +32,9 @@ class PoojaScheduleRule(BaseModel):
     lunar_month: int | None = Field(default=None, ge=1, le=12)
     solar_month: int | None = Field(default=None, ge=1, le=12)
     gregorian_month: int | None = Field(default=None, ge=1, le=12)
+    lunar_months: list[int] = Field(default_factory=list)
+    solar_months: list[int] = Field(default_factory=list)
+    gregorian_months: list[int] = Field(default_factory=list)
     gregorian_day: int | None = Field(default=None, ge=1, le=31)
     solar_tedi: int | None = Field(default=None, ge=1, le=32)
     paksha: Literal["shukla", "krishna"] | None = None
@@ -42,6 +46,7 @@ class PoojaScheduleRule(BaseModel):
     pradosha_paksha: Literal["both", "shukla", "krishna"] = "both"
     pradosha_mode: Literal["recurring", "selected_dates"] = "recurring"
     selected_dates: list[str] = Field(default_factory=list)
+    festival_key: str = ""
 
     @field_validator("weekday_occurrence")
     @classmethod
@@ -75,6 +80,33 @@ def _opt_int(val: Any) -> int | None:
     if val is None or str(val).strip() == "":
         return None
     return int(val)
+
+
+def _parse_month_list(raw: Any, fallback_single: Any = None) -> list[int]:
+    """Parse one or multiple month integers (1..12) from list/comma-separated inputs."""
+    items: list[Any] = []
+    if isinstance(raw, (list, tuple)):
+        items = [it for it in raw if str(it).strip() != ""]
+    elif raw is not None and str(raw).strip() != "":
+        items = [p.strip() for p in str(raw).replace(";", ",").split(",") if p.strip()]
+
+    if not items and fallback_single is not None and str(fallback_single).strip() != "":
+        items = [fallback_single]
+
+    out: list[int] = []
+    seen: set[int] = set()
+    for it in items:
+        s = str(it).strip()
+        if not s:
+            continue
+        m = int(s)
+        if not (1 <= m <= 12):
+            raise ValueError(f"Month number must be 1..12, got {m}")
+        if m not in seen:
+            seen.add(m)
+            out.append(m)
+    out.sort()
+    return out
 
 
 def _normalize_date_str(val: Any) -> str:
@@ -126,15 +158,58 @@ def build_devotee_doc_from_form(form: dict[str, Any]) -> dict[str, Any]:
     month_scope = str(form.get("month_scope", "all"))
     wd_occ = _opt_int(form.get("weekday_occurrence"))
 
+    lunar_month_single = _opt_int(form.get("lunar_month"))
+    solar_month_single = _opt_int(form.get("solar_month"))
+    gregorian_month_single = _opt_int(form.get("gregorian_month"))
+
+    lunar_months_list: list[int] = []
+    solar_months_list: list[int] = []
+    gregorian_months_list: list[int] = []
+
+    if cal_type == "weekly":
+        if month_scope == "lunar":
+            lunar_months_list = _parse_month_list(form.get("lunar_months"), lunar_month_single)
+            if not lunar_months_list:
+                raise ValueError("Please select at least one Lunar month.")
+            lunar_month_single = lunar_months_list[0]
+        elif month_scope == "solar":
+            solar_months_list = _parse_month_list(form.get("solar_months"), solar_month_single)
+            if not solar_months_list:
+                raise ValueError("Please select at least one Solar month.")
+            solar_month_single = solar_months_list[0]
+        elif month_scope == "gregorian":
+            gregorian_months_list = _parse_month_list(form.get("gregorian_months"), gregorian_month_single)
+            if not gregorian_months_list:
+                raise ValueError("Please select at least one Gregorian month.")
+            gregorian_month_single = gregorian_months_list[0]
+
     if cal_type == "weekly":
         if wd_occ is not None:
-            freq = "monthly" if month_scope in ("all", "every_lunar", "every_solar") else "yearly"
+            is_multi = (
+                month_scope in ("all", "every_lunar", "every_solar")
+                or len(lunar_months_list) > 1
+                or len(solar_months_list) > 1
+                or len(gregorian_months_list) > 1
+            )
+            freq = "monthly" if is_multi else "yearly"
         else:
             freq = "weekly"
     elif cal_type == "pradosha_pooja":
         freq = "fortnightly"
     elif cal_type == "satyanarayana_purnima" and freq not in ("yearly", "monthly"):
         freq = "monthly"
+    elif cal_type == "festival":
+        month_scope = "all"
+
+    festival_key = ""
+    if cal_type == "festival":
+        from app.festivals import get_festival_label, resolve_festival_key
+
+        raw_fest = form.get("festival_key") or form.get("festival") or ""
+        festival_key = resolve_festival_key(str(raw_fest))
+        if not festival_key:
+            raise ValueError("Please select a valid festival day.")
+        freq = "monthly" if festival_key == "maasa_shivaraatri" else "yearly"
 
     if cal_type in ("lunar_tithi", "lunar_nakshatra"):
         month_scope = "all" if freq == "monthly" else "lunar"
@@ -166,14 +241,21 @@ def build_devotee_doc_from_form(form: dict[str, Any]) -> dict[str, Any]:
         default_pooja_name = "Pradosha Pooja (Shiva Panchayatana Sannidhi)"
     elif cal_type == "sankashta_chaturthi":
         default_pooja_name = "Sankashta Hara Chaturthi Pooja"
+    elif cal_type == "festival" and festival_key:
+        from app.festivals import get_festival_label
+
+        default_pooja_name = get_festival_label(festival_key)
 
     rule = PoojaScheduleRule(
         calendar_type=cal_type,  # type: ignore[arg-type]
         frequency=freq,  # type: ignore[arg-type]
         month_scope=month_scope,  # type: ignore[arg-type]
-        lunar_month=_opt_int(form.get("lunar_month")),
-        solar_month=_opt_int(form.get("solar_month")),
-        gregorian_month=_opt_int(form.get("gregorian_month")),
+        lunar_month=lunar_month_single,
+        solar_month=solar_month_single,
+        gregorian_month=gregorian_month_single,
+        lunar_months=lunar_months_list,
+        solar_months=solar_months_list,
+        gregorian_months=gregorian_months_list,
         gregorian_day=_opt_int(form.get("gregorian_day")),
         solar_tedi=_opt_int(form.get("solar_tedi")),
         paksha=str(form["paksha"]) if form.get("paksha") else None,  # type: ignore[arg-type]
@@ -185,6 +267,7 @@ def build_devotee_doc_from_form(form: dict[str, Any]) -> dict[str, Any]:
         pradosha_paksha=str(form.get("pradosha_paksha") or "both"),  # type: ignore[arg-type]
         pradosha_mode=pradosha_mode,  # type: ignore[arg-type]
         selected_dates=selected_dates,
+        festival_key=festival_key,
     )
 
     payload = DevoteePayload(

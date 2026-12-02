@@ -302,3 +302,119 @@ def test_dashboard_renders_today_panchanga_timings(tmp_path: Path) -> None:
         "Durmuhurtha",
     ):
         assert label in dash.text
+
+
+def test_weekly_multi_month_devotee_form_and_preview(tmp_path: Path) -> None:
+    cfg = AppConfig(
+        app_name="Test Multi-Month App",
+        secret_key="test-secret-key",
+        mongodb_uri="mongodb://invalid:27017",
+        mongodb_db="test_db",
+        use_mock_fallback=True,
+        mock_data_file=tmp_path / "mm_db.json",
+        default_admin_username="admin",
+        default_admin_password="secret123",
+        default_temple_name="Sri Test Temple",
+        default_temple_name_kn="",
+        default_temple_name_sa="",
+        default_organization_type="trust",
+        default_organization_name="",
+        default_temple_address="",
+        default_temple_phone="",
+        default_temple_email="",
+        default_city="Mysuru",
+        default_latitude=12.2958,
+        default_longitude=76.6394,
+        default_elevation=760.0,
+        default_timezone="Asia/Kolkata",
+        default_ayanamsa="lahiri",
+        default_solar_rule="sunset",
+    )
+    db = DatabaseManager(cfg, force_mock=True)
+    app = create_app(config=cfg, db_manager=db)
+    client = TestClient(app)
+
+    login_resp = client.post(
+        "/login",
+        data={"username": "admin", "password": "secret123"},
+        follow_redirects=False,
+    )
+    assert login_resp.status_code == 303
+
+    # Register Last Sunday of every alternate Gregorian month (1, 3, 5, 7, 9, 11)
+    create_resp = client.post(
+        "/devotees/new",
+        data={
+            "name": "Alternate Month Sunday Devotee",
+            "preferred_language": "en",
+            "pooja_category": "masika",
+            "pooja_name": "Alternate Month Last Sunday Pooja",
+            "active": "true",
+            "calendar_type": "weekly",
+            "month_scope": "gregorian",
+            "gregorian_months": ["1", "3", "5", "7", "9", "11"],
+            "weekday": "6",
+            "weekday_occurrence": "-1",
+        },
+        follow_redirects=False,
+    )
+    assert create_resp.status_code == 303
+
+    devs = db.list_devotees(search="Alternate Month Sunday Devotee")
+    assert len(devs) == 1
+    assert devs[0]["schedule"]["gregorian_months"] == [1, 3, 5, 7, 9, 11]
+    assert devs[0]["schedule"]["weekday_occurrence"] == -1
+    assert devs[0]["schedule"]["weekday"] == 6
+
+    # Check edit page renders saved multi-month selection
+    edit_page = client.get(f"/devotees/{devs[0]['id']}/edit")
+    assert edit_page.status_code == 200
+    assert "Last" in edit_page.text
+    assert 'name="gregorian_months"' in edit_page.text
+
+    # Check /api/preview-rule returns the 6 alternate-month dates in 2026
+    prev = client.get(
+        "/api/preview-rule?year=2026&calendar_type=weekly&month_scope=gregorian&gregorian_months=1,3,5,7,9,11&weekday=6&weekday_occurrence=-1"
+    )
+    assert prev.status_code == 200
+    assert [o["date"] for o in prev.json()["occurrences"]] == [
+        "2026-01-25",
+        "2026-03-29",
+        "2026-05-31",
+        "2026-07-26",
+        "2026-09-27",
+        "2026-11-29",
+    ]
+
+    # Regression check: Sankashta Hara Chaturthi yearly for specific lunar month (e.g. Kartika=8)
+    # must NOT fall back to Chaitra (1) even if stale lunar_months=1 is submitted/queried.
+    prev_sk = client.get(
+        "/api/preview-rule?year=2026&calendar_type=sankashta_chaturthi&frequency=yearly&month_scope=lunar&lunar_month=8&lunar_months=1"
+    )
+    assert prev_sk.status_code == 200
+    assert [o["date"] for o in prev_sk.json()["occurrences"]] == ["2026-11-27"]
+
+    sk_create = client.post(
+        "/devotees/new",
+        data={
+            "name": "Kartika Sankashta Devotee",
+            "preferred_language": "kn",
+            "pooja_category": "varshika",
+            "pooja_name": "Kartika Sankashta Pooja",
+            "active": "true",
+            "calendar_type": "sankashta_chaturthi",
+            "frequency": "yearly",
+            "month_scope": "lunar",
+            "lunar_month": "8",
+            "lunar_months": ["1"],
+        },
+        follow_redirects=False,
+    )
+    assert sk_create.status_code == 303
+    sk_devs = db.list_devotees(search="Kartika Sankashta Devotee")
+    assert len(sk_devs) == 1
+    assert sk_devs[0]["schedule"]["lunar_month"] == 8
+    assert sk_devs[0]["schedule"]["lunar_months"] == []
+    rep_nov = client.get("/reports?year=2026&month=11")
+    assert "Kartika Sankashta Devotee" in rep_nov.text
+    assert "2026-11-27" in rep_nov.text

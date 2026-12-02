@@ -163,7 +163,7 @@ def test_bulk_import_routes_xlsx_dry_run_errors_and_dedup(tmp_path: Path) -> Non
     devs = client.app.state.db.list_devotees()
     assert len(devs) == 2
 
-    # 3. Re-uploading with skip_duplicates skips both existing rows
+    # 3. Re-uploading with skip_duplicates skips both existing rows AND displays them
     reimp_resp = client.post(
         "/devotees/import",
         files={
@@ -177,3 +177,54 @@ def test_bulk_import_routes_xlsx_dry_run_errors_and_dedup(tmp_path: Path) -> Non
     )
     assert reimp_resp.status_code == 200
     assert len(client.app.state.db.list_devotees()) == 2
+    assert "Skipped Duplicate Rows (2)" in reimp_resp.text
+    assert "ಶ್ರೀ ಹರೀಶ್" in reimp_resp.text
+    assert "Deepak Rao" in reimp_resp.text
+    assert "Matches existing registration in database" in reimp_resp.text
+
+    # 4. Extract skipped doc JSON payloads and force-import 1 of them via /devotees/import/force
+    import html as html_lib
+    import re as re_mod
+
+    payload_matches = re_mod.findall(r'name="force_docs"\s+value="([^"]+)"', reimp_resp.text)
+    assert len(payload_matches) == 2
+    first_forced_json = html_lib.unescape(payload_matches[0])
+
+    force_resp = client.post(
+        "/devotees/import/force",
+        data={"force_docs": [first_forced_json]},
+    )
+    assert force_resp.status_code == 200
+    assert "Force-imported" in force_resp.text
+    assert len(client.app.state.db.list_devotees()) == 3
+
+    # Invalid force payload is rejected cleanly
+    bad_force = client.post("/devotees/import/force", data={"force_docs": ["{not-valid-json"]})
+    assert bad_force.status_code == 400
+
+    # 5. Re-uploading with force_import=true overrides skip_duplicates and imports both valid rows
+    force_upload_resp = client.post(
+        "/devotees/import",
+        files={
+            "upload_file": (
+                "devotees.xlsx",
+                xlsx_payload,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+        data={"skip_duplicates": "true", "force_import": "true", "dry_run": ""},
+    )
+    assert force_upload_resp.status_code == 200
+    assert len(client.app.state.db.list_devotees()) == 5
+
+    # 6. Also verify intra-file duplicate detection populates BulkSkippedRow reason cleanly
+    dup_csv = (
+        "name,phone,calendar_type,lunar_month,paksha,tithi\n"
+        "Same Person,9000011111,lunar_tithi,Chaitra,shukla,Prathama\n"
+        "Same Person,9000011111,lunar_tithi,Chaitra,shukla,Prathama\n"
+    ).encode("utf-8")
+    dup_parsed = parse_bulk_upload(dup_csv, filename="dup.csv", skip_duplicates=True)
+    assert len(dup_parsed.valid_docs) == 1
+    assert len(dup_parsed.skipped_rows) == 1
+    assert dup_parsed.skipped_rows[0].row_num == 3
+    assert "earlier row #2" in dup_parsed.skipped_rows[0].reason
