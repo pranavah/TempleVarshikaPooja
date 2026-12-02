@@ -578,6 +578,29 @@ def format_day_panchanga(day: DayPanchanga, loc: TempleLocation, lang: str = "en
     )
 
 
+def _target_months_for_scope(rule: dict[str, Any], scope: str) -> set[int]:
+    """Return target month ints (1..12) for `scope`, supporting multi-month lists or single fallback."""
+    if scope == "lunar":
+        multi = rule.get("lunar_months") or []
+        if multi:
+            return {int(m) for m in multi}
+        val = rule.get("lunar_month")
+        return {int(val)} if val is not None else {1}
+    if scope == "solar":
+        multi = rule.get("solar_months") or []
+        if multi:
+            return {int(m) for m in multi}
+        val = rule.get("solar_month")
+        return {int(val)} if val is not None else {1}
+    if scope == "gregorian":
+        multi = rule.get("gregorian_months") or []
+        if multi:
+            return {int(m) for m in multi}
+        val = rule.get("gregorian_month")
+        return {int(val)} if val is not None else {1}
+    return set()
+
+
 def summarize_rule(rule: dict[str, Any], lang: str = "en") -> str:
     """Human-readable summary of a devotee's pooja schedule rule."""
     cal = rule.get("calendar_type", "gregorian_date")
@@ -585,12 +608,15 @@ def summarize_rule(rule: dict[str, Any], lang: str = "en") -> str:
     scope = rule.get("month_scope", "all")
 
     def month_scope_label() -> str:
-        if scope == "lunar" and rule.get("lunar_month"):
-            return label_lunar_month(int(rule["lunar_month"]), lang)
-        if scope == "solar" and rule.get("solar_month"):
-            return label_solar_month(int(rule["solar_month"]), lang)
-        if scope == "gregorian" and rule.get("gregorian_month"):
-            return label_gregorian_month(int(rule["gregorian_month"]), lang)
+        if scope == "lunar":
+            lms = sorted(_target_months_for_scope(rule, "lunar"))
+            return ", ".join(label_lunar_month(m, lang) for m in lms)
+        if scope == "solar":
+            sms = sorted(_target_months_for_scope(rule, "solar"))
+            return ", ".join(label_solar_month(m, lang) for m in sms)
+        if scope == "gregorian":
+            gms = sorted(_target_months_for_scope(rule, "gregorian"))
+            return ", ".join(label_gregorian_month(m, lang) for m in gms)
         return "Every Month"
 
     if cal == "gregorian_date":
@@ -721,11 +747,12 @@ def _day_matches_month_filter(day: DayPanchanga, cal_type: str, rule: dict[str, 
         if scope == "all":
             return True
         if scope == "lunar":
-            return lunar_matches(int(rule.get("lunar_month", 1)))
+            target_lms = _target_months_for_scope(rule, "lunar")
+            return any(lunar_matches(lm) for lm in target_lms)
         if scope == "solar":
-            return day.solar_month == int(rule.get("solar_month", 1))
+            return day.solar_month in _target_months_for_scope(rule, "solar")
         if scope == "gregorian":
-            return day.gregorian_date.month == int(rule.get("gregorian_month", 1))
+            return day.gregorian_date.month in _target_months_for_scope(rule, "gregorian")
         return True
 
     return True
@@ -1514,6 +1541,8 @@ def _resolve_nth_weekday(
         )
 
     if scope in ("all", "gregorian"):
+        if scope == "gregorian" and month not in _target_months_for_scope(rule, "gregorian"):
+            return []
         wd_days = [d for d in month_days if d.weekday == target_wd]
         chosen = _pick_nth(wd_days)
         if not chosen:
@@ -1538,7 +1567,7 @@ def _resolve_nth_weekday(
 
     if scope in ("lunar", "every_lunar"):
         adhika_pref = rule.get("adhika_preference", "nija")
-        target_lm = int(rule.get("lunar_month", 1))
+        target_lms = _target_months_for_scope(rule, "lunar")
         runs: list[list[DayPanchanga]] = []
         for d in window_days:
             if not runs:
@@ -1558,7 +1587,7 @@ def _resolve_nth_weekday(
         for run in runs:
             lm = run[0].lunar_month
             is_adh = run[0].is_adhika_month
-            if scope == "lunar" and lm != target_lm:
+            if scope == "lunar" and lm not in target_lms:
                 continue
             if is_adh and adhika_pref == "nija":
                 continue
@@ -1574,7 +1603,7 @@ def _resolve_nth_weekday(
         return occurrences
 
     if scope in ("solar", "every_solar"):
-        target_sm = int(rule.get("solar_month", 1))
+        target_sms = _target_months_for_scope(rule, "solar")
         runs = []
         for d in window_days:
             if not runs:
@@ -1593,7 +1622,7 @@ def _resolve_nth_weekday(
 
         for run in runs:
             sm = run[0].solar_month
-            if scope == "solar" and sm != target_sm:
+            if scope == "solar" and sm not in target_sms:
                 continue
             chosen = _pick_nth([d for d in run if d.weekday == target_wd])
             if chosen and chosen.gregorian_date.year == year and chosen.gregorian_date.month == month:
@@ -1625,7 +1654,7 @@ def resolve_rule_for_month(
     if (
         cal_type in ("weekly", "sankashta_chaturthi")
         and rule.get("month_scope") == "gregorian"
-        and int(rule.get("gregorian_month", 1)) != month
+        and month not in _target_months_for_scope(rule, "gregorian")
     ):
         return []
 

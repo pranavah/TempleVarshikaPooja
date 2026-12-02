@@ -836,6 +836,9 @@ def create_app(
         form_data = await request.form()
         form = dict(form_data)
         form["selected_dates"] = form_data.getlist("selected_dates")
+        form["lunar_months"] = form_data.getlist("lunar_months")
+        form["solar_months"] = form_data.getlist("solar_months")
+        form["gregorian_months"] = form_data.getlist("gregorian_months")
         try:
             doc = build_devotee_doc_from_form(form)
         except Exception as exc:
@@ -878,6 +881,9 @@ def create_app(
         form_data = await request.form()
         form = dict(form_data)
         form["selected_dates"] = form_data.getlist("selected_dates")
+        form["lunar_months"] = form_data.getlist("lunar_months")
+        form["solar_months"] = form_data.getlist("solar_months")
+        form["gregorian_months"] = form_data.getlist("gregorian_months")
         try:
             doc = build_devotee_doc_from_form(form)
         except Exception as exc:
@@ -939,17 +945,39 @@ def create_app(
         pradosha_mode: str = "recurring",
         selected_dates: str = "",
         festival_key: str = "",
+        lunar_months: str = "",
+        solar_months: str = "",
+        gregorian_months: str = "",
     ) -> JSONResponse:
         lang = get_lang(request)
         loc = location_from_settings(db.get_settings())
         sel_list = [x.strip() for x in selected_dates.split(",") if x.strip()]
+        is_weekly = calendar_type == "weekly"
+        lm_list = (
+            [int(x.strip()) for x in lunar_months.split(",") if x.strip().isdigit()]
+            if is_weekly and month_scope == "lunar"
+            else []
+        )
+        sm_list = (
+            [int(x.strip()) for x in solar_months.split(",") if x.strip().isdigit()]
+            if is_weekly and month_scope == "solar"
+            else []
+        )
+        gm_list = (
+            [int(x.strip()) for x in gregorian_months.split(",") if x.strip().isdigit()]
+            if is_weekly and month_scope == "gregorian"
+            else []
+        )
         rule = {
             "calendar_type": calendar_type,
             "frequency": frequency,
             "month_scope": month_scope,
-            "lunar_month": lunar_month,
-            "solar_month": solar_month,
-            "gregorian_month": gregorian_month,
+            "lunar_month": lm_list[0] if lm_list else lunar_month,
+            "solar_month": sm_list[0] if sm_list else solar_month,
+            "gregorian_month": gm_list[0] if gm_list else gregorian_month,
+            "lunar_months": lm_list,
+            "solar_months": sm_list,
+            "gregorian_months": gm_list,
             "gregorian_day": gregorian_day,
             "solar_tedi": solar_tedi,
             "paksha": paksha,

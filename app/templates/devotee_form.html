@@ -191,6 +191,69 @@
         </select>
       </div>
 
+      {% set cur_lms = sched.get('lunar_months') or ([sched.get('lunar_month') | int] if sched.get('lunar_month') else [1]) %}
+      <div class="form-group full hidden" id="grp_lunar_months">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
+          <label style="margin:0;">Select {{ t('lunar_month') }}s (1 or Multiple — e.g. Alternate Months)</label>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-secondary" onclick="selectMonthPreset('lunar_months', 'odd')">Odd Months (Alternate)</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="selectMonthPreset('lunar_months', 'even')">Even Months (Alternate)</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="selectMonthPreset('lunar_months', 'all')">All</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="selectMonthPreset('lunar_months', 'none')">Clear</button>
+          </div>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:6px; padding:10px; background:var(--surface-alt); border:1px solid var(--border); border-radius:8px;">
+          {% for m in lunar_months %}
+            <label style="display:flex; align-items:center; gap:6px; font-weight:500;">
+              <input type="checkbox" name="lunar_months" value="{{ m.value }}" {% if m.value in cur_lms or (m.value | string) in cur_lms %}checked{% endif %} />
+              <span>{{ m.value }}. {{ m.label }}</span>
+            </label>
+          {% endfor %}
+        </div>
+      </div>
+
+      {% set cur_sms = sched.get('solar_months') or ([sched.get('solar_month') | int] if sched.get('solar_month') else [1]) %}
+      <div class="form-group full hidden" id="grp_solar_months">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
+          <label style="margin:0;">Select {{ t('solar_month') }}s (1 or Multiple — e.g. Alternate Months)</label>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-secondary" onclick="selectMonthPreset('solar_months', 'odd')">Odd Months (Alternate)</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="selectMonthPreset('solar_months', 'even')">Even Months (Alternate)</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="selectMonthPreset('solar_months', 'all')">All</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="selectMonthPreset('solar_months', 'none')">Clear</button>
+          </div>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:6px; padding:10px; background:var(--surface-alt); border:1px solid var(--border); border-radius:8px;">
+          {% for m in solar_months %}
+            <label style="display:flex; align-items:center; gap:6px; font-weight:500;">
+              <input type="checkbox" name="solar_months" value="{{ m.value }}" {% if m.value in cur_sms or (m.value | string) in cur_sms %}checked{% endif %} />
+              <span>{{ m.value }}. {{ m.label }}</span>
+            </label>
+          {% endfor %}
+        </div>
+      </div>
+
+      {% set cur_gms = sched.get('gregorian_months') or ([sched.get('gregorian_month') | int] if sched.get('gregorian_month') else [1]) %}
+      <div class="form-group full hidden" id="grp_gregorian_months">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
+          <label style="margin:0;">Select {{ t('gregorian_month') }}s (1 or Multiple — e.g. Alternate Months)</label>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-secondary" onclick="selectMonthPreset('gregorian_months', 'odd')">Odd Months (Alternate)</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="selectMonthPreset('gregorian_months', 'even')">Even Months (Alternate)</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="selectMonthPreset('gregorian_months', 'all')">All</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="selectMonthPreset('gregorian_months', 'none')">Clear</button>
+          </div>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:6px; padding:10px; background:var(--surface-alt); border:1px solid var(--border); border-radius:8px;">
+          {% for m in gregorian_months %}
+            <label style="display:flex; align-items:center; gap:6px; font-weight:500;">
+              <input type="checkbox" name="gregorian_months" value="{{ m.value }}" {% if m.value in cur_gms or (m.value | string) in cur_gms %}checked{% endif %} />
+              <span>{{ m.value }}. {{ m.label }}</span>
+            </label>
+          {% endfor %}
+        </div>
+      </div>
+
       <div class="form-group" id="grp_gregorian_day">
         <label for="gregorian_day">{{ t('gregorian_day') }}</label>
         <input type="number" id="gregorian_day" name="gregorian_day" min="1" max="31" value="{{ sched.get('gregorian_day') or 1 }}" />
