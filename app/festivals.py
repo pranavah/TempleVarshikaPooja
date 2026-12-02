@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
+import calendar
 from dataclasses import dataclass
 from datetime import date, timedelta
 from functools import lru_cache
+import re
 from typing import Any
 
-from app.i18n import label_lunar_month, label_paksha, label_solar_month, label_weekday
+from app.i18n import (
+    label_gregorian_month,
+    label_lunar_month,
+    label_nakshatra,
+    label_paksha,
+    label_solar_month,
+    label_tithi,
+    label_weekday,
+)
 from app.panchanga import (
     DayPanchanga,
     TempleLocation,
@@ -318,7 +328,12 @@ def _add_badge(
 
 
 def get_month_observances(
-    year: int, month: int, loc: TempleLocation, lang: str = "en"
+    year: int,
+    month: int,
+    loc: TempleLocation,
+    lang: str = "en",
+    custom_festivals: list[dict[str, Any]] | None = None,
+    disabled_festivals: list[str] | None = None,
 ) -> dict[str, Any]:
     """Compute all temple poojas, vratas, festivals, and sankramanas for (year, month)
     applying Dharma Sindhu & Nirnaya Sindhu traditions across the 3-month window."""
@@ -567,6 +582,27 @@ def get_month_observances(
                 if next_mon is None or next_mon.lunar_month != 8 or next_mon.is_adhika_month:
                     _add_badge(day_badges, ds, "Kone Kaartika Somavaara", "utsava")
 
+    # 5b. Admin-defined Custom Festivals
+    if custom_festivals:
+        _evaluate_custom_festivals(
+            custom_festivals,
+            sorted_dates,
+            window_map,
+            month_days,
+            target_dates,
+            day_badges,
+        )
+
+    # 5c. Remove festivals disabled by administrator
+    if disabled_festivals:
+        disabled_labels = _disabled_badge_labels(disabled_festivals, custom_festivals, lang)
+        for ds in list(day_badges.keys()):
+            filtered = [b for b in day_badges[ds] if b["name"] not in disabled_labels]
+            if filtered:
+                day_badges[ds] = filtered
+            else:
+                del day_badges[ds]
+
     # 6. Build chronological highlights summary (grouping continuous spans)
     span_names = {"Dhanurmaasa", "Sri Ganeshotsavam", "Sharannavaraatri Utsavam"}
     span_ranges: dict[str, list[str]] = {}
@@ -687,8 +723,223 @@ FESTIVAL_BY_LOWER_NAME: dict[str, str] = {
     item["label"].lower(): item["key"] for item in FESTIVAL_CATALOG
 }
 
+KALA_OPTIONS: list[tuple[str, str]] = [
+    ("udaya", "Sunrise (Udaya Tithi)"),
+    ("purvahna", "Morning / Forenoon (Purvahna)"),
+    ("madhyahna", "Midday (Madhyahna)"),
+    ("aparahna", "Afternoon (Aparahna)"),
+    ("pradosha", "Evening (Pradosha)"),
+    ("nishitha", "Midnight (Nishitha)"),
+    ("arunodaya", "Pre-Dawn (Arunodaya)"),
+]
 
-def resolve_festival_key(raw: str | None) -> str:
+_KALA_PREF_MAP: dict[str, tuple[str, str]] = {
+    "udaya": ("udaya", "udaya"),
+    "purvahna": ("purvahna", "purvahna_udaya"),
+    "madhyahna": ("madhyahna", "madhyahna_prefer_full_second"),
+    "aparahna": ("aparahna", "prefer_first"),
+    "pradosha": ("pradosha", "prefer_first"),
+    "nishitha": ("nishitha", "prefer_first"),
+    "arunodaya": ("arunodaya", "prefer_first"),
+}
+
+_SANKRAMANA_KEY_TO_SM: dict[str, int] = {
+    "mesha_sankramana": 1,
+    "vrishabha_sankramana": 2,
+    "mithuna_sankramana": 3,
+    "karkataka_sankramana": 4,
+    "simha_sankramana": 5,
+    "kanya_sankramana": 6,
+    "tula_sankramana": 7,
+    "vrischika_sankramana": 8,
+    "dhanu_sankramana": 9,
+    "makara_sankramana": 10,
+    "kumbha_sankramana": 11,
+    "meena_sankramana": 12,
+}
+
+
+def _disabled_badge_labels(
+    disabled_festivals: list[str] | set[str],
+    custom_festivals: list[dict[str, Any]] | None = None,
+    lang: str = "en",
+) -> set[str]:
+    labels: set[str] = set()
+    custom_map = {
+        str(cf.get("key", "")): str(cf.get("label", ""))
+        for cf in (custom_festivals or [])
+        if cf.get("key")
+    }
+    for key in disabled_festivals:
+        if key in FESTIVAL_BY_KEY:
+            labels.add(FESTIVAL_BY_KEY[key])
+        if key in _SANKRAMANA_KEY_TO_SM:
+            sm_name = label_solar_month(_SANKRAMANA_KEY_TO_SM[key], lang)
+            labels.add(f"{sm_name} Sankramana")
+        if key in custom_map:
+            labels.add(custom_map[key])
+    return labels
+
+
+def summarize_custom_festival(cf: dict[str, Any]) -> str:
+    rt = cf.get("rule_type", "lunar_tithi")
+    kala_lbl = dict(KALA_OPTIONS).get(str(cf.get("kala", "udaya")), "Sunrise")
+    if rt == "lunar_tithi":
+        lm = label_lunar_month(int(cf.get("lunar_month", 1)), "en")
+        pk = label_paksha(str(cf.get("paksha", "shukla")), "en")
+        ti = label_tithi(str(cf.get("paksha", "shukla")), int(cf.get("tithi", 1)), "en")
+        return f"{lm} {pk} {ti} ({kala_lbl})"
+    if rt == "lunar_nakshatra":
+        lm = label_lunar_month(int(cf.get("lunar_month", 1)), "en")
+        nk = label_nakshatra(int(cf.get("nakshatra", 1)), "en")
+        pf = str(cf.get("paksha", "any"))
+        pk_txt = "" if pf == "any" else f" {label_paksha(pf, 'en')}"
+        return f"{lm}{pk_txt} {nk} ({kala_lbl})"
+    if rt == "solar_date":
+        sm = label_solar_month(int(cf.get("solar_month", 1)), "en")
+        return f"{sm} Tedi {int(cf.get('solar_tedi', 1))}"
+    if rt == "gregorian_date":
+        gm = label_gregorian_month(int(cf.get("gregorian_month", 1)), "en")
+        return f"{gm} {int(cf.get('gregorian_day', 1))}"
+    return rt
+
+
+def normalize_custom_festival(
+    form: dict[str, Any], existing_keys: set[str] | None = None
+) -> dict[str, Any]:
+    """Validate and build a custom festival definition dict from admin form data."""
+    label = str(form.get("label") or "").strip()
+    if not label:
+        raise ValueError("Festival name is required.")
+    if len(label) > 120:
+        raise ValueError("Festival name must be 120 characters or fewer.")
+
+    slug_base = re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_") or "festival"
+    key = f"custom_{slug_base}"
+    used = existing_keys or set()
+    if key in used or key in FESTIVAL_BY_KEY or label.lower() in FESTIVAL_BY_LOWER_NAME:
+        raise ValueError(f"A festival named '{label}' already exists.")
+
+    rule_type = str(form.get("rule_type") or "lunar_tithi").strip()
+    if rule_type not in ("lunar_tithi", "lunar_nakshatra", "solar_date", "gregorian_date"):
+        raise ValueError(f"Unsupported rule type: {rule_type}")
+
+    kala_raw = str(form.get("kala") or "udaya").strip()
+    kala = kala_raw if kala_raw in _KALA_PREF_MAP else "udaya"
+
+    def _bounded_int(field: str, lo: int, hi: int, default: int) -> int:
+        raw_v = form.get(field)
+        val = default if raw_v in (None, "") else int(str(raw_v).strip())
+        if not (lo <= val <= hi):
+            raise ValueError(f"{field} must be between {lo} and {hi}.")
+        return val
+
+    paksha_raw = str(form.get("paksha") or "shukla").strip().lower()
+    if rule_type == "lunar_tithi" and paksha_raw not in ("shukla", "krishna"):
+        paksha_raw = "shukla"
+    if rule_type == "lunar_nakshatra" and paksha_raw not in ("any", "shukla", "krishna"):
+        paksha_raw = "any"
+
+    return {
+        "key": key,
+        "label": label,
+        "rule_type": rule_type,
+        "lunar_month": _bounded_int("lunar_month", 1, 12, 1),
+        "paksha": paksha_raw,
+        "tithi": _bounded_int("tithi", 1, 15, 1),
+        "nakshatra": _bounded_int("nakshatra", 1, 27, 1),
+        "solar_month": _bounded_int("solar_month", 1, 12, 1),
+        "solar_tedi": _bounded_int("solar_tedi", 1, 32, 1),
+        "gregorian_month": _bounded_int("gregorian_month", 1, 12, 1),
+        "gregorian_day": _bounded_int("gregorian_day", 1, 31, 1),
+        "kala": kala,
+    }
+
+
+def _evaluate_custom_festivals(
+    custom_festivals: list[dict[str, Any]],
+    sorted_dates: list[date],
+    window_map: dict[date, DayPanchanga],
+    month_days: list[DayPanchanga],
+    target_dates: set[date],
+    day_badges: dict[str, list[dict[str, str]]],
+) -> None:
+    """Compute dates for admin-added custom festivals across the loaded window."""
+    for cf in custom_festivals:
+        label = str(cf.get("label") or "").strip()
+        if not label:
+            continue
+        rt = str(cf.get("rule_type") or "lunar_tithi")
+        kala, pref = _KALA_PREF_MAP.get(str(cf.get("kala") or "udaya"), ("udaya", "udaya"))
+
+        if rt == "lunar_tithi":
+            lm = int(cf.get("lunar_month", 1))
+            pk = str(cf.get("paksha", "shukla"))
+            ti = int(cf.get("tithi", 1))
+            t30 = ti if pk == "shukla" else 15 + ti
+            for s_jd, e_jd, _, _ in _collect_tithi_intervals(sorted_dates, window_map, lm, t30):
+                picked = _pick_day_for_interval(sorted_dates, window_map, s_jd, e_jd, kala, pref)
+                if picked is not None and picked in target_dates:
+                    _add_badge(day_badges, picked.strftime("%Y-%m-%d"), label, "utsava")
+
+        elif rt == "lunar_nakshatra":
+            lm = int(cf.get("lunar_month", 1))
+            nk = int(cf.get("nakshatra", 1))
+            pf = str(cf.get("paksha", "any"))
+            for s_jd, e_jd in _collect_nakshatra_intervals(sorted_dates, window_map, lm, nk, pf):
+                picked = _pick_day_for_interval(sorted_dates, window_map, s_jd, e_jd, kala, pref)
+                if picked is not None and picked in target_dates:
+                    _add_badge(day_badges, picked.strftime("%Y-%m-%d"), label, "utsava")
+
+        elif rt == "solar_date":
+            sm = int(cf.get("solar_month", 1))
+            tedi = int(cf.get("solar_tedi", 1))
+            for d in month_days:
+                if d.solar_month == sm and d.solar_tedi == tedi:
+                    _add_badge(day_badges, d.gregorian_date.strftime("%Y-%m-%d"), label, "utsava")
+
+        elif rt == "gregorian_date":
+            gm = int(cf.get("gregorian_month", 1))
+            gd = int(cf.get("gregorian_day", 1))
+            for d in month_days:
+                if d.gregorian_date.month == gm and d.gregorian_date.day == gd:
+                    _add_badge(day_badges, d.gregorian_date.strftime("%Y-%m-%d"), label, "utsava")
+
+
+def build_festival_catalog(
+    custom_festivals: list[dict[str, Any]] | None = None,
+    disabled_festivals: list[str] | set[str] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return (active_festivals, all_festivals_with_status) combining built-in and custom."""
+    disabled_set = set(disabled_festivals or ())
+    all_entries: list[dict[str, Any]] = []
+    for item in FESTIVAL_CATALOG:
+        all_entries.append({
+            "key": item["key"],
+            "label": item["label"],
+            "source": "builtin",
+            "rule_summary": "Ontikoppal / Dharma Sindhu",
+            "enabled": item["key"] not in disabled_set,
+        })
+    for cf in custom_festivals or []:
+        k = str(cf.get("key") or "")
+        lbl = str(cf.get("label") or "")
+        if not k or not lbl:
+            continue
+        all_entries.append({
+            "key": k,
+            "label": lbl,
+            "source": "custom",
+            "rule_summary": summarize_custom_festival(cf),
+            "enabled": k not in disabled_set,
+        })
+    active_entries = [e for e in all_entries if e["enabled"]]
+    return active_entries, all_entries
+
+
+def resolve_festival_key(
+    raw: str | None, custom_festivals: list[dict[str, Any]] | None = None
+) -> str:
     """Resolve either a canonical festival_key or a festival display name to its key."""
     s = str(raw or "").strip()
     if not s:
@@ -698,15 +949,27 @@ def resolve_festival_key(raw: str | None) -> str:
         return low
     if low in FESTIVAL_BY_LOWER_NAME:
         return FESTIVAL_BY_LOWER_NAME[low]
+    for cf in custom_festivals or []:
+        ck = str(cf.get("key") or "")
+        cl = str(cf.get("label") or "")
+        if low == ck.lower() or low == cl.lower():
+            return ck
     slug = low.replace(" ", "_").replace("-", "_")
     if slug in FESTIVAL_BY_KEY:
         return slug
     return ""
 
 
-def get_festival_label(festival_key: str) -> str:
-    resolved = resolve_festival_key(festival_key)
-    return FESTIVAL_BY_KEY.get(resolved, festival_key)
+def get_festival_label(
+    festival_key: str, custom_festivals: list[dict[str, Any]] | None = None
+) -> str:
+    resolved = resolve_festival_key(festival_key, custom_festivals)
+    if resolved in FESTIVAL_BY_KEY:
+        return FESTIVAL_BY_KEY[resolved]
+    for cf in custom_festivals or []:
+        if cf.get("key") == resolved:
+            return str(cf.get("label") or festival_key)
+    return festival_key
 
 
 @lru_cache(maxsize=256)
@@ -742,22 +1005,37 @@ def resolve_festival_dates_for_month(
     year: int,
     month: int,
     loc: TempleLocation,
+    custom_festivals: list[dict[str, Any]] | None = None,
+    disabled_festivals: list[str] | set[str] | None = None,
 ) -> list[str]:
     """Return sorted yyyy-MM-dd dates in (year, month) for the selected festival,
     calculated using the exact Dharma Sindhu / Nirnaya Sindhu Panchanga Explorer engine."""
-    key = resolve_festival_key(festival_key_or_name)
-    if not key:
+    key = resolve_festival_key(festival_key_or_name, custom_festivals)
+    if not key or key in set(disabled_festivals or ()):
         return []
-    target_name = FESTIVAL_BY_KEY[key]
-    day_badges = _cached_month_day_badges(
-        year,
-        month,
-        loc.city,
-        loc.latitude,
-        loc.longitude,
-        loc.elevation,
-        loc.timezone,
-        loc.ayanamsa,
-        loc.solar_rule,
+    if key in FESTIVAL_BY_KEY:
+        target_name = FESTIVAL_BY_KEY[key]
+        day_badges = _cached_month_day_badges(
+            year,
+            month,
+            loc.city,
+            loc.latitude,
+            loc.longitude,
+            loc.elevation,
+            loc.timezone,
+            loc.ayanamsa,
+            loc.solar_rule,
+        )
+        return sorted(ds for ds, names in day_badges.items() if target_name in names)
+
+    # Custom festival evaluation
+    cf = next((c for c in (custom_festivals or []) if c.get("key") == key), None)
+    if not cf:
+        return []
+    obs = get_month_observances(year, month, loc, lang="en", custom_festivals=[cf])
+    target_label = str(cf.get("label") or "")
+    return sorted(
+        ds
+        for ds, badges in obs["day_badges"].items()
+        if any(b["name"] == target_label for b in badges)
     )
-    return sorted(ds for ds, names in day_badges.items() if target_name in names)

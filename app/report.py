@@ -44,7 +44,15 @@ def generate_monthly_report(
         rule = dev.get("schedule", {})
         seva_start = str(dev.get("seva_start_date") or "").strip()
         seva_end = str(dev.get("seva_end_date") or "").strip()
-        occurrences = resolve_rule_for_month(rule, year, month, loc, lang=lang)
+        occurrences = resolve_rule_for_month(
+            rule,
+            year,
+            month,
+            loc,
+            lang=lang,
+            custom_festivals=settings.get("custom_festivals"),
+            disabled_festivals=settings.get("disabled_festivals"),
+        )
         for occ in occurrences:
             ov = overrides.get((dev["id"], occ.occurrence_key))
             is_resolved = ov is not None

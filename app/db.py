@@ -383,3 +383,53 @@ class DatabaseManager:
             "occurrence_key": occurrence_key,
         })
         self.persist()
+
+    # --- Backup & Restore ---
+    def export_backup_json(self) -> str:
+        """Serialize all database collections and settings into an Extended-JSON snapshot string."""
+        with self._lock:
+            collections = {col: list(self.db[col].find({})) for col in self.COLLECTIONS}
+        payload = {
+            "format": "tvp_db_snapshot_v1",
+            "exported_at": datetime.now(timezone.utc),
+            "collections": collections,
+        }
+        return json.dumps(payload, ensure_ascii=False, indent=2, default=_json_default)
+
+    def restore_backup_json(self, snapshot_json: str) -> dict[str, int]:
+        """Validate and restore collections and settings from a serialized backup snapshot."""
+        try:
+            data = json.loads(snapshot_json, object_hook=_json_object_hook)
+        except Exception as exc:
+            raise ValueError(f"Decrypted backup is not valid JSON: {exc}") from exc
+
+        if not isinstance(data, dict) or not isinstance(data.get("collections"), dict):
+            raise ValueError("Backup snapshot is missing valid 'collections' structure.")
+
+        collections: dict[str, Any] = data["collections"]
+        validated: dict[str, list[dict[str, Any]]] = {}
+        for col in self.COLLECTIONS:
+            raw_docs = collections.get(col, [])
+            if raw_docs is None:
+                raw_docs = []
+            if not isinstance(raw_docs, list) or not all(isinstance(d, dict) for d in raw_docs):
+                raise ValueError(f"Invalid collection list for '{col}' in backup.")
+            validated[col] = raw_docs
+
+        counts: dict[str, int] = {}
+        with self._lock:
+            for col in self.COLLECTIONS:
+                docs = validated[col]
+                # Never wipe all admin accounts if the backup has an empty admins list
+                if col == "admins" and not docs:
+                    counts[col] = self.db["admins"].count_documents({})
+                    continue
+                self.db[col].delete_many({})
+                if docs:
+                    self.db[col].insert_many(docs)
+                counts[col] = len(docs)
+            self._settings_cache = None
+
+        self._seed_defaults()
+        self.persist()
+        return counts
