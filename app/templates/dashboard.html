@@ -1,22 +1,22 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="grid grid-4" style="margin-bottom: 20px;">
-  <div class="stat-card">
+  <a href="/devotees" class="stat-card stat-card-link">
     <div class="stat-value">{{ active_devotees }}</div>
     <div class="stat-label">Active Devotee Registrations ({{ total_devotees }} total)</div>
-  </div>
-  <div class="stat-card">
+  </a>
+  <a href="/reports?year={{ today.year }}&month={{ today.month }}" class="stat-card stat-card-link">
     <div class="stat-value">{{ report.total_count }}</div>
     <div class="stat-label">Poojas in {{ label_gregorian_month(today.month) }} {{ today.year }}</div>
-  </div>
-  <div class="stat-card">
+  </a>
+  <a href="/reports?year={{ today.year }}&month={{ today.month }}&only_doubts=true" class="stat-card stat-card-link">
     <div class="stat-value">{{ report.needs_decision_count }}</div>
     <div class="stat-label">{{ t('doubt_badge') }}</div>
-  </div>
-  <div class="stat-card">
+  </a>
+  <a href="/panchanga?year={{ today.year }}&month={{ today.month }}" class="stat-card stat-card-link">
     <div class="stat-value date-mono">{{ today_str }}</div>
     <div class="stat-label">Today's Gregorian Date</div>
-  </div>
+  </a>
 </div>
 
 {% if today_panchanga %}

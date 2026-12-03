@@ -214,6 +214,20 @@ a:hover {
   box-shadow: var(--shadow);
 }
 
+.stat-card-link {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.stat-card-link:hover {
+  text-decoration: none;
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(92, 45, 22, 0.14);
+  border-color: var(--primary);
+}
+
 .stat-value {
   font-size: 1.85rem;
   font-weight: 700;
@@ -486,6 +500,14 @@ tr.row-pending-focus {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.footer-credit {
+  flex: 1 0 100%;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  text-align: center;
 }
 
 .hidden {

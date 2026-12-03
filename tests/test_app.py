@@ -303,6 +303,24 @@ def test_dashboard_renders_today_panchanga_timings(tmp_path: Path) -> None:
     ):
         assert label in dash.text
 
+    # Dashboard stat cards link to devotees, monthly report (all & doubts), and panchanga
+    assert 'href="/devotees" class="stat-card stat-card-link"' in dash.text
+    assert 'href="/reports?year=' in dash.text
+    assert '&only_doubts=true" class="stat-card stat-card-link"' in dash.text
+    assert 'href="/panchanga?year=' in dash.text
+
+    # Footer credit appears on dashboard, devotees, and panchanga pages, but NOT on /reports
+    for url in ("/", "/devotees", "/panchanga"):
+        resp = client.get(url)
+        assert resp.status_code == 200
+        assert "https://github.com/pranavah" in resp.text
+        assert "with support of Antigravity" in resp.text
+
+    rep = client.get("/reports")
+    assert rep.status_code == 200
+    assert "https://github.com/pranavah" not in rep.text
+    assert "with support of Antigravity" not in rep.text
+
 
 def test_weekly_multi_month_devotee_form_and_preview(tmp_path: Path) -> None:
     cfg = AppConfig(

@@ -72,6 +72,11 @@
       {% if settings.get('temple_email') %} | {{ settings.get('temple_email') }}{% endif %}
     </span>
     <span>{{ t('temple_location') }}: {{ settings.get('city', '') }} ({{ settings.get('latitude') }}, {{ settings.get('longitude') }})</span>
+    {% if active_page != 'reports' %}
+      <div class="footer-credit">
+        Developed by <a href="https://github.com/pranavah" target="_blank" rel="noopener noreferrer">https://github.com/pranavah</a>, with support of Antigravity.
+      </div>
+    {% endif %}
   </footer>
 
   <script src="/static/app.js"></script>
