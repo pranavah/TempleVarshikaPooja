@@ -1003,3 +1003,36 @@ def test_reports_pooja_category_formats_and_headers(tmp_path: Path) -> None:
     assert "Masika Pooja Report" in client.get("/reports?year=2026&month=11&pooja_category=masika").text
     assert "Pradosha Pooja Report" in client.get("/reports?year=2026&month=11&pooja_category=pradosha").text
     assert "Saptahika Pooja Report" in client.get("/reports?year=2026&month=11&pooja_category=saptahika").text
+
+    # Verify page header bar is hidden during print
+    assert '<header class="topbar no-print">' in sh_rep
+    css_text = client.get("/static/style.css").text
+    assert ".topbar" in css_text.split("@media print", 1)[1]
+
+    # Switch UI language to Kannada while preserving query params on /set-lang/kn
+    kn_switch = client.get(
+        "/set-lang/kn?next=%2Freports%3Fyear%3D2026%26month%3D11%26pooja_category%3Dshashvata",
+        follow_redirects=False,
+    )
+    assert kn_switch.status_code == 303
+    assert "pooja_category=shashvata" in kn_switch.headers["location"]
+
+    # Kannada reports show localized category name in report header/title & columns
+    kn_sh = client.get("/reports?year=2026&month=11&pooja_category=shashvata").text
+    assert "ಶಾಶ್ವತ ಪೂಜೆ ವರದಿ" in kn_sh
+    assert "<title>ಶ್ರೀ ಪರೀಕ್ಷಾ ದೇವಸ್ಥಾನ — ನವೆಂಬರ್ 2026 ಶಾಶ್ವತ ಪೂಜೆ ವರದಿ</title>" in kn_sh
+    assert "<th>ಹೆಸರು</th>" in kn_sh
+    assert "<th>ಸಂಕಲ್ಪ / ಕುಟುಂಬದ ವಿವರ</th>" in kn_sh
+
+    kn_sk = client.get("/reports?year=2026&month=11&pooja_category=sankashta_chaturthi").text
+    assert "ಸಂಕಷ್ಟಹರ ಚತುರ್ಥಿ ಪೂಜೆ ವರದಿ" in kn_sk
+    assert "<th>ರಸೀದಿ ಸಂಖ್ಯೆ</th>" in kn_sk
+    assert "<th>ಸೇವಾ ಅಂತ್ಯ</th>" in kn_sk
+    assert "ಡಿಸೆಂಬರ್ 2026" in kn_sk
+
+    assert "ಸತ್ಯನಾರಾಯಣ ಪೂಜೆ (ಹುಣ್ಣಿಮೆ) ವರದಿ" in client.get("/reports?year=2026&month=11&pooja_category=satyanarayana_purnima").text
+    assert "ವಾರ್ಷಿಕ ಪೂಜೆ ವರದಿ" in client.get("/reports?year=2026&month=11&pooja_category=varshika").text
+    assert "ಮಾಸಿಕ ಪೂಜೆ ವರದಿ" in client.get("/reports?year=2026&month=11&pooja_category=masika").text
+    assert "ಪ್ರದೋಷ ಪೂಜೆ ವರದಿ" in client.get("/reports?year=2026&month=11&pooja_category=pradosha").text
+    assert "ಸಾಪ್ತಾಹಿಕ ಪೂಜೆ ವರದಿ" in client.get("/reports?year=2026&month=11&pooja_category=saptahika").text
+    assert "ಪೂಜಾ ವರದಿ" in client.get("/reports?year=2026&month=11").text

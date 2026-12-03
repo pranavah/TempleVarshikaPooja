@@ -493,11 +493,16 @@ tr.row-pending-focus {
 }
 
 @media print {
-  .no-print, .nav-bar, .topbar-controls, .footer {
+  .no-print, .topbar, .nav-bar, .topbar-controls, .footer {
     display: none !important;
   }
   body {
     background: #fff;
+  }
+  .container {
+    margin: 0 auto;
+    padding: 0;
+    max-width: 100%;
   }
   .card {
     box-shadow: none;

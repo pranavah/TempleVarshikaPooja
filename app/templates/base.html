@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>{{ temple_display_name }} — {{ t('app_title') }}</title>
+  <title>{% block page_title %}{{ temple_display_name }} — {{ t('app_title') }}{% endblock %}</title>
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
-  <header class="topbar">
+  <header class="topbar no-print">
     <div class="topbar-inner">
       <div class="brand">
         <h1>{{ temple_display_name }} — {{ t('app_title') }}</h1>
@@ -22,8 +22,9 @@
       </div>
       <div class="topbar-controls">
         <div class="lang-switcher" title="UI Language">
+          {% set current_next = request.url.path ~ ('?' ~ request.url.query if request.url.query else '') %}
           {% for code in supported_languages %}
-            <a href="/set-lang/{{ code }}?next={{ request.url.path | urlencode }}"
+            <a href="/set-lang/{{ code }}?next={{ current_next | urlencode }}"
                class="lang-btn {% if lang == code %}active{% endif %}">
               {% if code == 'en' %}English{% elif code == 'kn' %}ಕನ್ನಡ{% else %}संस्कृतम्{% endif %}
             </a>

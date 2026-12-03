@@ -8,7 +8,7 @@ import io
 from typing import Any
 
 from app.db import DatabaseManager
-from app.i18n import label_calendar_type, label_gregorian_month, label_pooja_category
+from app.i18n import label_calendar_type, label_gregorian_month, label_pooja_category, t
 from app.panchanga import TempleLocation, resolve_rule_for_month
 
 
@@ -32,24 +32,27 @@ def _resolve_report_meta(
     lang: str = "en",
 ) -> tuple[str, str]:
     """Return (report_variant, report_title) for the selected category and calendar filter."""
+    report_word = t("report_word", lang)
     if calendar_filter == "sankashta_chaturthi":
-        title = "Sankashta Hara Chaturthi Pooja Report"
+        cat_lbl = label_pooja_category("sankashta_chaturthi", lang)
+        title = f"{cat_lbl} {report_word}"
         if category_filter and category_filter != "sankashta_chaturthi":
-            title = f"Sankashta Hara Chaturthi Pooja ({label_pooja_category(category_filter, lang)}) Report"
+            title = f"{cat_lbl} ({label_pooja_category(category_filter, lang)}) {report_word}"
         return "seva_end_my", title
     if calendar_filter == "satyanarayana_purnima":
-        title = "Satyanarayana Pooja (Pournami) Report"
+        cat_lbl = label_pooja_category("satyanarayana_purnima", lang)
+        title = f"{cat_lbl} {report_word}"
         if category_filter and category_filter != "satyanarayana_purnima":
-            title = f"Satyanarayana Pooja (Pournami — {label_pooja_category(category_filter, lang)}) Report"
+            title = f"{cat_lbl} — {label_pooja_category(category_filter, lang)} {report_word}"
         return "seva_end_my", title
     if category_filter == "shashvata":
-        return "shashvata", "Shashvata Pooja Report"
+        return "shashvata", f"{label_pooja_category('shashvata', lang)} {report_word}"
     if category_filter:
         variant = "masika" if category_filter == "masika" else "standard"
-        return variant, f"{label_pooja_category(category_filter, lang)} Report"
+        return variant, f"{label_pooja_category(category_filter, lang)} {report_word}"
     if calendar_filter:
-        return "standard", f"{label_calendar_type(calendar_filter, lang)} Report"
-    return "standard", "Pooja Report"
+        return "standard", f"{label_calendar_type(calendar_filter, lang)} {report_word}"
+    return "standard", t("pooja_report_default", lang)
 
 
 def location_from_settings(settings: dict[str, Any]) -> TempleLocation:
