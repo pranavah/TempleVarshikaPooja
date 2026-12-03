@@ -141,21 +141,21 @@ def build_monthly_report_email(
     if custom_note.strip():
         text_lines.extend([f"Note: {custom_note.strip()}", ""])
 
-    for r in report["rows"]:
+    for idx, r in enumerate(report["rows"], start=1):
         status = "Admin Confirmed" if r["is_resolved"] else ("Needs Decision" if r["needs_decision"] else "Confirmed")
         rcpt = f" | Receipt: {r['receipt_number']}" if r.get("receipt_number") else ""
         if variant == "seva_end_my":
             seva_end_lbl = r.get("seva_end_month_year") or "Ongoing"
             text_lines.append(
-                f"- {r['devotee_name']} | Gotra: {r.get('gotra') or '-'} | Nakshatra: {r.get('janma_nakshatra') or '-'}{rcpt} | Seva End: {seva_end_lbl}"
+                f"{idx}. {r['devotee_name']} | Gotra: {r.get('gotra') or '-'} | Nakshatra: {r.get('janma_nakshatra') or '-'}{rcpt} | Seva End: {seva_end_lbl}"
             )
         elif variant == "shashvata":
             text_lines.append(
-                f"- {r['final_date']} | {r['devotee_name']} | Gotra: {r.get('gotra') or '-'} | Nakshatra: {r.get('janma_nakshatra') or '-'} | Notes: {r.get('sankalpa_notes') or '-'}"
+                f"{idx}. {r['final_date']} | {r['devotee_name']} | Gotra: {r.get('gotra') or '-'} | Nakshatra: {r.get('janma_nakshatra') or '-'} | Notes: {r.get('sankalpa_notes') or '-'}"
             )
         else:
             text_lines.append(
-                f"- {r['final_date']} | {r['devotee_name']} | {r['pooja_name']}{rcpt} | {r['rule_summary']} [{status}]"
+                f"{idx}. {r['final_date']} | {r['devotee_name']} | {r['pooja_name']}{rcpt} | {r['rule_summary']} [{status}]"
             )
     if not report["rows"]:
         text_lines.append("No poojas scheduled for this month.")
@@ -169,12 +169,13 @@ def build_monthly_report_email(
     contact_bits = [b for b in (temple_org_label, address, f"Tel: {phone}" if phone else "", t_email) if b]
 
     rows_html_parts: list[str] = []
-    for r in report["rows"]:
+    for idx, r in enumerate(report["rows"], start=1):
         status = "Admin Confirmed" if r["is_resolved"] else ("Needs Decision" if r["needs_decision"] else "Confirmed")
         bg = "#fff7ed" if r["needs_decision"] else "#ffffff"
         if variant == "seva_end_my":
             rows_html_parts.append(
                 f"<tr style='background:{bg};'>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'>{idx}</td>"
                 f"<td style='padding:8px;border:1px solid #e5d8c5;'><strong>{html.escape(str(r['devotee_name']))}</strong></td>"
                 f"<td style='padding:8px;border:1px solid #e5d8c5;'>{html.escape(str(r.get('gotra') or '-'))}</td>"
                 f"<td style='padding:8px;border:1px solid #e5d8c5;'>{html.escape(str(r.get('janma_nakshatra') or '-'))}</td>"
@@ -185,6 +186,7 @@ def build_monthly_report_email(
         elif variant == "shashvata":
             rows_html_parts.append(
                 f"<tr style='background:{bg};'>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'>{idx}</td>"
                 f"<td style='padding:8px;border:1px solid #e5d8c5;'><strong>{html.escape(str(r['devotee_name']))}</strong></td>"
                 f"<td style='padding:8px;border:1px solid #e5d8c5;'>{html.escape(str(r.get('gotra') or '-'))}</td>"
                 f"<td style='padding:8px;border:1px solid #e5d8c5;'>{html.escape(str(r.get('janma_nakshatra') or '-'))}</td>"
@@ -208,6 +210,7 @@ def build_monthly_report_email(
             )
             rows_html_parts.append(
                 f"<tr style='background:{bg};'>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'>{idx}</td>"
                 f"<td style='padding:8px;border:1px solid #e5d8c5;font-family:monospace;font-weight:bold;white-space:nowrap;'>{html.escape(str(r['final_date']))}</td>"
                 f"<td style='padding:8px;border:1px solid #e5d8c5;'><strong>{html.escape(str(r['devotee_name']))}</strong>"
                 + (f"<div style='font-size:12px;color:#6c5b4b;'>Gotra: {html.escape(str(r['gotra']))}</div>" if r.get("gotra") else "")
@@ -227,6 +230,7 @@ def build_monthly_report_email(
     )
     if variant == "seva_end_my":
         thead_cols = (
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Krama Sankhye</th>"
             "<th style='padding:8px;border:1px solid #e5d8c5;'>Name</th>"
             "<th style='padding:8px;border:1px solid #e5d8c5;'>Gotra</th>"
             "<th style='padding:8px;border:1px solid #e5d8c5;'>Nakshatra</th>"
@@ -235,6 +239,7 @@ def build_monthly_report_email(
         )
     elif variant == "shashvata":
         thead_cols = (
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Krama Sankhye</th>"
             "<th style='padding:8px;border:1px solid #e5d8c5;'>Name</th>"
             "<th style='padding:8px;border:1px solid #e5d8c5;'>Gotra</th>"
             "<th style='padding:8px;border:1px solid #e5d8c5;'>Nakshatra</th>"
@@ -243,6 +248,7 @@ def build_monthly_report_email(
         )
     else:
         thead_cols = (
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Krama Sankhye</th>"
             "<th style='padding:8px;border:1px solid #e5d8c5;'>Date (yyyy-MM-dd)</th>"
             "<th style='padding:8px;border:1px solid #e5d8c5;'>Devotee</th>"
             "<th style='padding:8px;border:1px solid #e5d8c5;'>Pooja / Seva</th>"

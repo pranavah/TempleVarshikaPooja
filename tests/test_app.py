@@ -942,14 +942,17 @@ def test_reports_pooja_category_formats_and_headers(tmp_path: Path) -> None:
         follow_redirects=False,
     ).status_code == 303
 
-    # Verify Shashvata report header & exact fields: Name, Gotra, Nakshatra, Date, Sankalpa / Family Notes
+    # Verify Shashvata report header & exact fields: Krama Sankhye, Name, Gotra, Nakshatra, Date, Sankalpa / Family Notes
     sh_rep = client.get("/reports?year=2026&month=11&pooja_category=shashvata").text
     assert "Shashvata Pooja Report" in sh_rep
+    assert "<th>Krama Sankhye</th>" in sh_rep
+    assert "<td>1</td>" in sh_rep
     assert "<th>Name</th>" in sh_rep
     assert "<th>Gotra</th>" in sh_rep
     assert "<th>Nakshatra</th>" in sh_rep
     assert "<th>Date</th>" in sh_rep
     assert "<th>Sankalpa / Family Notes</th>" in sh_rep
+    assert "Lang:" not in sh_rep
     assert "Sri Ananth Bhat" in sh_rep
     assert "Kashyapa" in sh_rep
     assert "Rohini" in sh_rep
@@ -959,8 +962,9 @@ def test_reports_pooja_category_formats_and_headers(tmp_path: Path) -> None:
     assert "Sri Varshika Donor" not in sh_rep
 
     sh_csv = client.get("/reports/export.csv?year=2026&month=11&pooja_category=shashvata").text
-    assert "Name,Gotra,Nakshatra,Date,Sankalpa / Family Notes" in sh_csv
-    assert "Sri Ananth Bhat,Kashyapa,Rohini,2026-11-15,Family Peace & Arogyam" in sh_csv
+    assert "Krama Sankhye,Name,Gotra,Nakshatra,Date,Sankalpa / Family Notes" in sh_csv
+    assert "1,Sri Ananth Bhat,Kashyapa,Rohini,2026-11-15,Family Peace & Arogyam" in sh_csv
+    assert "Preferred Language" not in sh_csv
 
     # Verify Sankashta Hara Chaturthi report via Pooja Category dropdown AND Calendar Rule
     for qs in (
@@ -969,8 +973,10 @@ def test_reports_pooja_category_formats_and_headers(tmp_path: Path) -> None:
     ):
         sk_rep = client.get(f"/reports?{qs}").text
         assert "Sankashta Hara Chaturthi Pooja Report" in sk_rep
+        assert "<th>Krama Sankhye</th>" in sk_rep
         assert "<th>Receipt Number</th>" in sk_rep
         assert "<th>Seva End</th>" in sk_rep
+        assert "Lang:" not in sk_rep
         assert "Smt Lakshmi Devi" in sk_rep
         assert "Bharadwaja" in sk_rep
         assert "Ashwini" in sk_rep
@@ -979,12 +985,21 @@ def test_reports_pooja_category_formats_and_headers(tmp_path: Path) -> None:
         assert "Sri Venkat Rao" not in sk_rep
 
     sk_csv = client.get("/reports/export.csv?year=2026&month=11&pooja_category=sankashta_chaturthi").text
-    assert "Name,Gotra,Nakshatra,Receipt Number,Seva End" in sk_csv
-    assert "Smt Lakshmi Devi,Bharadwaja,Ashwini,RCPT-SK-101,December 2026" in sk_csv
+    assert "Krama Sankhye,Name,Gotra,Nakshatra,Receipt Number,Seva End" in sk_csv
+    assert "1,Smt Lakshmi Devi,Bharadwaja,Ashwini,RCPT-SK-101,December 2026" in sk_csv
+
+    # Verify standard report also excludes Preferred Language and shows Krama Sankhye
+    std_rep = client.get("/reports?year=2026&month=11").text
+    assert "<th>Krama Sankhye</th>" in std_rep
+    assert "Lang:" not in std_rep
+    std_csv = client.get("/reports/export.csv?year=2026&month=11").text
+    assert "Krama Sankhye,Pooja Date" in std_csv
+    assert "Preferred Language" not in std_csv
 
     # Verify Satyanarayana Pooja (Pournami) uses the same format + updated header
     st_rep = client.get("/reports?year=2026&month=11&pooja_category=satyanarayana_purnima").text
     assert "Satyanarayana Pooja (Pournami) Report" in st_rep
+    assert "<th>Krama Sankhye</th>" in st_rep
     assert "<th>Receipt Number</th>" in st_rep
     assert "<th>Seva End</th>" in st_rep
     assert "Sri Venkat Rao" in st_rep
@@ -995,8 +1010,8 @@ def test_reports_pooja_category_formats_and_headers(tmp_path: Path) -> None:
     assert "Smt Lakshmi Devi" not in st_rep
 
     st_csv = client.get("/reports/export.csv?year=2026&month=11&calendar_type=satyanarayana_purnima").text
-    assert "Name,Gotra,Nakshatra,Receipt Number,Seva End" in st_csv
-    assert "Sri Venkat Rao,Vasishtha,Pushya,RCPT-ST-202,December 2026" in st_csv
+    assert "Krama Sankhye,Name,Gotra,Nakshatra,Receipt Number,Seva End" in st_csv
+    assert "1,Sri Venkat Rao,Vasishtha,Pushya,RCPT-ST-202,December 2026" in st_csv
 
     # Verify other Pooja Category headers update properly
     assert "Varshika Pooja Report" in client.get("/reports?year=2026&month=11&pooja_category=varshika").text
@@ -1017,12 +1032,14 @@ def test_reports_pooja_category_formats_and_headers(tmp_path: Path) -> None:
     assert kn_switch.status_code == 303
     assert "pooja_category=shashvata" in kn_switch.headers["location"]
 
-    # Kannada reports show localized category name in report header/title & columns
+    # Kannada reports show localized category name in report header/title & columns (with Krama Sankhye)
     kn_sh = client.get("/reports?year=2026&month=11&pooja_category=shashvata").text
     assert "ಶಾಶ್ವತ ಪೂಜೆ ವರದಿ" in kn_sh
     assert "<title>ಶ್ರೀ ಪರೀಕ್ಷಾ ದೇವಸ್ಥಾನ — ನವೆಂಬರ್ 2026 ಶಾಶ್ವತ ಪೂಜೆ ವರದಿ</title>" in kn_sh
+    assert "<th>ಕ್ರಮ ಸಂಖ್ಯೆ</th>" in kn_sh
     assert "<th>ಹೆಸರು</th>" in kn_sh
     assert "<th>ಸಂಕಲ್ಪ / ಕುಟುಂಬದ ವಿವರ</th>" in kn_sh
+    assert "Lang:" not in kn_sh
 
     kn_sk = client.get("/reports?year=2026&month=11&pooja_category=sankashta_chaturthi").text
     assert "ಸಂಕಷ್ಟಹರ ಚತುರ್ಥಿ ಪೂಜೆ ವರದಿ" in kn_sk

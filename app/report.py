@@ -210,9 +210,10 @@ def generate_report_csv(report: dict[str, Any]) -> str:
     variant = report.get("report_variant", "standard")
 
     if variant == "seva_end_my":
-        writer.writerow(["Name", "Gotra", "Nakshatra", "Receipt Number", "Seva End"])
-        for row in report["rows"]:
+        writer.writerow(["Krama Sankhye", "Name", "Gotra", "Nakshatra", "Receipt Number", "Seva End"])
+        for idx, row in enumerate(report["rows"], start=1):
             writer.writerow([
+                idx,
                 row["devotee_name"],
                 row["gotra"],
                 row["janma_nakshatra"],
@@ -222,9 +223,10 @@ def generate_report_csv(report: dict[str, Any]) -> str:
         return buf.getvalue()
 
     if variant == "shashvata":
-        writer.writerow(["Name", "Gotra", "Nakshatra", "Date", "Sankalpa / Family Notes"])
-        for row in report["rows"]:
+        writer.writerow(["Krama Sankhye", "Name", "Gotra", "Nakshatra", "Date", "Sankalpa / Family Notes"])
+        for idx, row in enumerate(report["rows"], start=1):
             writer.writerow([
+                idx,
                 row["devotee_name"],
                 row["gotra"],
                 row["janma_nakshatra"],
@@ -234,12 +236,12 @@ def generate_report_csv(report: dict[str, Any]) -> str:
         return buf.getvalue()
 
     writer.writerow([
+        "Krama Sankhye",
         "Pooja Date (yyyy-MM-dd)",
         "Devotee Name",
         "Gotra",
         "Janma Nakshatra",
         "Phone",
-        "Preferred Language",
         "Pooja Category",
         "Pooja Name",
         "Receipt No.",
@@ -250,7 +252,7 @@ def generate_report_csv(report: dict[str, Any]) -> str:
         "Panchanga Details",
         "Sankalpa Notes",
     ])
-    for row in report["rows"]:
+    for idx, row in enumerate(report["rows"], start=1):
         status = (
             "Admin Confirmed"
             if row["is_resolved"]
@@ -262,12 +264,12 @@ def generate_report_csv(report: dict[str, Any]) -> str:
             else row.get("seva_end_date", "")
         )
         writer.writerow([
+            idx,
             row["final_date"],
             row["devotee_name"],
             row["gotra"],
             row["janma_nakshatra"],
             row["phone"],
-            row["preferred_language"],
             row["pooja_category"],
             row["pooja_name"],
             row.get("receipt_number", ""),

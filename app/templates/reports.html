@@ -132,6 +132,7 @@
         <thead>
           <tr>
             {% if variant == 'seva_end_my' %}
+              <th>{{ t('col_krama_sankhye') }}</th>
               <th>{{ t('col_name') }}</th>
               <th>{{ t('gotra') }}</th>
               <th>{{ t('nakshatra') }}</th>
@@ -141,6 +142,7 @@
                 <th class="no-print">Date / Admin Decision</th>
               {% endif %}
             {% elif variant == 'shashvata' %}
+              <th>{{ t('col_krama_sankhye') }}</th>
               <th>{{ t('col_name') }}</th>
               <th>{{ t('gotra') }}</th>
               <th>{{ t('nakshatra') }}</th>
@@ -150,6 +152,7 @@
                 <th class="no-print">Status / Admin Decision</th>
               {% endif %}
             {% else %}
+              <th>{{ t('col_krama_sankhye') }}</th>
               <th>{{ t('pooja_date_col') }}</th>
               <th>{{ t('devotee_name') }}</th>
               <th>{{ t('pooja_name') }}</th>
@@ -171,6 +174,7 @@
               data-pending="{{ 'true' if r.needs_decision else 'false' }}"
               data-resolved="{{ 'true' if r.is_resolved else 'false' }}"
             >
+              <td>{{ loop.index }}</td>
               {% if variant == 'seva_end_my' %}
                 <td>
                   <strong>{{ r.devotee_name }}</strong>
@@ -210,7 +214,6 @@
                 </td>
                 <td>
                   {{ r.pooja_name }}
-                  <div class="small-muted">Lang: {{ r.preferred_language }}</div>
                   {% if r.receipt_number %}
                     <div class="small-muted">Receipt: <strong>{{ r.receipt_number }}</strong>{% if r.seva_end_date %} (Ends {{ r.seva_end_month_year if variant == 'masika' else r.seva_end_date }}){% endif %}</div>
                   {% endif %}
