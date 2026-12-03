@@ -6,5 +6,5 @@ __pycache__/
 data/
 *.egg-info/
 .vscode/
-.dist/
+dist/
 RELEASE_NOTES_*.md
