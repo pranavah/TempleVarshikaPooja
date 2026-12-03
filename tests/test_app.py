@@ -1259,3 +1259,86 @@ def test_annual_observance_confirmation_and_monthly_report_population(tmp_path: 
     )
     assert imp.status_code == 303
     assert "2026-11-28" in client.get("/reports?year=2026&month=11").text
+
+    # Verify Sankashta report header dynamically reflects confirmed date's moonrise/weekday & next month
+    from app.panchanga import TempleLocation, get_month_days
+    from datetime import date as _date
+
+    loc = TempleLocation(
+        city="Mysuru",
+        latitude=12.2958,
+        longitude=76.6394,
+        elevation=760.0,
+        timezone="Asia/Kolkata",
+        ayanamsa="lahiri",
+        solar_rule="sunset",
+    )
+    _, nov_days = get_month_days(2026, 11, loc)
+    nov27 = next(d for d in nov_days if d.gregorian_date == _date(2026, 11, 27))
+    nov28 = next(d for d in nov_days if d.gregorian_date == _date(2026, 11, 28))
+    _, dec_days = get_month_days(2026, 12, loc)
+    dec26 = next(d for d in dec_days if d.gregorian_date == _date(2026, 12, 26))
+    dec27 = next(d for d in dec_days if d.gregorian_date == _date(2026, 12, 27))
+
+    # With Nov 28 confirmed (+1 day), Sankashta header shows Nov 28, Saturday, and Nov 28's moonrise,
+    # and Next month's default calculated date is Dec 26 (Margashira, Saturday, Moonrise 20:42)
+    sk_rep_conf = client.get("/reports?year=2026&month=11&pooja_category=sankashta_chaturthi").text
+    assert 'id="sankashta-report-header"' in sk_rep_conf
+    assert "Parabhava" in sk_rep_conf
+    assert "Kartika" in sk_rep_conf
+    assert "2026-11-28" in sk_rep_conf
+    assert "Saturday" in sk_rep_conf
+    assert (nov28.moonrise_ist or "") in sk_rep_conf
+    assert "2026-12-26" in sk_rep_conf
+    assert "Margashira" in sk_rep_conf
+    assert (dec26.moonrise_ist or "") in sk_rep_conf
+
+    # Confirm Dec Sankashta as 2026-12-27 (Next Day) -> Next Sankashta in Nov header updates to Dec 27 (Sunday) & Dec 27 moonrise
+    assert client.post(
+        "/admin/panchanga-dates/confirm",
+        data={
+            "observance_type": "sankashta_chaturthi",
+            "year": "2026",
+            "month": "12",
+            "occurrence_key": "1",
+            "computed_date": "2026-12-26",
+            "confirmed_date": "2026-12-27",
+            "note": "Dec Next Day Nirnaya",
+            "action": "confirm",
+        },
+        follow_redirects=False,
+    ).status_code == 303
+
+    sk_rep_conf2 = client.get("/reports?year=2026&month=11&pooja_category=sankashta_chaturthi").text
+    assert "2026-12-27" in sk_rep_conf2
+    assert "Sunday" in sk_rep_conf2
+    assert (dec27.moonrise_ist or "") in sk_rep_conf2
+
+    # Clear Nov confirmation -> reverts back to default calculated Nov 27 (Friday) and Nov 27's moonrise
+    assert client.post(
+        "/admin/panchanga-dates/confirm",
+        data={
+            "observance_type": "sankashta_chaturthi",
+            "year": "2026",
+            "month": "11",
+            "occurrence_key": "1",
+            "computed_date": "2026-11-27",
+            "confirmed_date": "2026-11-27",
+            "action": "clear",
+        },
+        follow_redirects=False,
+    ).status_code == 303
+
+    sk_rep_calc = client.get("/reports?year=2026&month=11&pooja_category=sankashta_chaturthi").text
+    assert "2026-11-27" in sk_rep_calc
+    assert "Friday" in sk_rep_calc
+    assert (nov27.moonrise_ist or "") in sk_rep_calc
+
+    # Switch to Kannada -> Sankashta header labels and Samvatsara/Month/Weekday render in Kannada
+    client.get("/set-lang/kn?next=/", follow_redirects=False)
+    sk_rep_kn = client.get("/reports?year=2026&month=11&pooja_category=sankashta_chaturthi").text
+    assert "ಸಂವತ್ಸರ" in sk_rep_kn
+    assert "ಪರಾಭವ" in sk_rep_kn
+    assert "ಚಾಂದ್ರಮಾನ ಮಾಸ (ಅಮಾವಾಸ್ಯಾಂತ)" in sk_rep_kn
+    assert "ಚಂದ್ರೋದಯ" in sk_rep_kn
+    assert "ಮುಂದಿನ ಚಾಂದ್ರಮಾನ ಮಾಸದ ಸಂಕಷ್ಟಹರ ಚತುರ್ಥಿ" in sk_rep_kn

@@ -105,7 +105,7 @@
 
 <div class="card">
   <div class="card-header">
-    <div>
+    <div style="width: 100%;">
       <h3 id="report-header-title">{{ temple_display_name }} — {{ label_gregorian_month(selected_month) }} {{ selected_year }} {{ report.report_title }}</h3>
       <div class="small-muted">
         {% if temple_org_label %}{{ temple_org_label }} | {% endif %}
@@ -113,8 +113,38 @@
         {% if settings.get('temple_phone') %}Tel: {{ settings.get('temple_phone') }} | {% endif %}
         {% if settings.get('temple_email') %}{{ settings.get('temple_email') }} | {% endif %}
         {{ report.location.city }}
-        {% if report.report_variant == 'seva_end_my' and report.scheduled_dates %} | {{ t('scheduled_dates_label') }}: <span class="date-mono">{{ report.scheduled_dates | join(', ') }}</span>{% endif %}
+        {% if report.report_variant == 'seva_end_my' and report.scheduled_dates and not report.sankashta_header %} | {{ t('scheduled_dates_label') }}: <span class="date-mono">{{ report.scheduled_dates | join(', ') }}</span>{% endif %}
       </div>
+      {% if report.sankashta_header %}
+        {% set sh = report.sankashta_header %}
+        <div id="sankashta-report-header" style="margin: 10px 0; padding: 10px 12px; background: var(--surface-alt); border: 1px solid var(--border); border-left: 4px solid var(--primary); border-radius: 8px; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px;">
+          <div>
+            <div class="small-muted">{{ t('samvatsara_label') }}</div>
+            <strong>{{ sh.samvatsara }}</strong>
+          </div>
+          <div>
+            <div class="small-muted">{{ t('chandramaana_month_amavasya_label') }}</div>
+            <strong>{{ sh.chandramaana_month }}</strong>
+          </div>
+          <div>
+            <div class="small-muted">{{ t('col_date') }} / {{ t('weekday_label') }}</div>
+            <strong><span class="date-mono">{{ sh.date_str }}</span> ({{ sh.weekday }})</strong>
+          </div>
+          <div>
+            <div class="small-muted">{{ t('moonrise_label') }}</div>
+            <strong class="date-mono">{{ sh.moonrise_ist }}</strong>
+          </div>
+          {% if sh.next_date_str %}
+            <div style="grid-column: 1 / -1; border-top: 1px solid var(--border); padding-top: 6px;">
+              <span class="small-muted">{{ t('next_sankashta_label') }}:</span>
+              <strong><span class="date-mono">{{ sh.next_date_str }}</span></strong>
+              ({{ sh.next_chandramaana_month }}) |
+              {{ t('weekday_label') }}: <strong>{{ sh.next_weekday }}</strong> |
+              {{ t('moonrise_label') }}: <strong class="date-mono">{{ sh.next_moonrise_ist }}</strong>
+            </div>
+          {% endif %}
+        </div>
+      {% endif %}
       <div class="small-muted">{{ t('total_scheduled_label') }}: <strong id="report-total-count">{{ report.total_count }}</strong><span class="no-print"> | {{ t('doubt_badge') }}: <strong id="report-needs-decision-count">{{ report.needs_decision_count }}</strong> | {{ t('resolved_badge') }}: <strong id="report-resolved-count">{{ report.resolved_count }}</strong></span></div>
     </div>
   </div>

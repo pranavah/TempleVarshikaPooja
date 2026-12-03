@@ -9,7 +9,7 @@ from typing import Any
 
 from app.db import DatabaseManager
 from app.i18n import label_calendar_type, label_gregorian_month, label_pooja_category, t
-from app.panchanga import TempleLocation, resolve_rule_for_month
+from app.panchanga import TempleLocation, get_sankashta_report_header, resolve_rule_for_month
 
 
 def format_seva_end_month_year(seva_end_date: str, lang: str = "en") -> str:
@@ -204,6 +204,18 @@ def generate_monthly_report(
     resolved_count = sum(1 for r in rows if r["is_resolved"]) + len(skipped_rows)
     scheduled_dates = sorted({r["final_date"] for r in rows if r.get("final_date")})
 
+    sankashta_header = None
+    if effective_calendar == "sankashta_chaturthi":
+        override_cur = rows[0]["final_date"] if rows and rows[0].get("final_date") else ""
+        sankashta_header = get_sankashta_report_header(
+            year,
+            month,
+            loc,
+            lang=lang,
+            observance_overrides=obs_overrides,
+            override_current_date=override_cur,
+        )
+
     return {
         "year": year,
         "month": month,
@@ -212,6 +224,7 @@ def generate_monthly_report(
         "report_variant": report_variant,
         "report_title": report_title,
         "scheduled_dates": scheduled_dates,
+        "sankashta_header": sankashta_header,
         "location": loc,
         "rows": rows,
         "skipped_rows": skipped_rows,

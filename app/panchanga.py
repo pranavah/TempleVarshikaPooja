@@ -28,6 +28,7 @@ from app.i18n import (
     label_tithi,
     label_weekday,
     label_yoga,
+    t,
 )
 
 AYANAMSA_MAP = {
@@ -2408,3 +2409,114 @@ def validate_published_panchanga_dates(
         })
 
     return results
+
+
+def _samvatsara_for_day(day_obj: DayPanchanga, lang: str) -> str:
+    d = day_obj.gregorian_date
+    hindu_year_start = d.year - 1 if (d.month <= 4 and day_obj.lunar_month >= 10) else d.year
+    gata_shaka = hindu_year_start - 78
+    return label_samvatsara((gata_shaka + 11) % 60, lang)
+
+
+def _moonrise_lunar_month_label(day_obj: DayPanchanga, lang: str) -> str:
+    lm = day_obj.moonrise_lunar_month if day_obj.moonrise_lunar_month is not None else day_obj.lunar_month
+    is_adh = day_obj.moonrise_is_adhika if day_obj.moonrise_lunar_month is not None else day_obj.is_adhika_month
+    lbl = label_lunar_month(lm, lang)
+    if is_adh:
+        return f"{t('adhika_prefix', lang)} {lbl}"
+    return lbl
+
+
+def get_sankashta_report_header(
+    year: int,
+    month: int,
+    loc: TempleLocation,
+    lang: str = "en",
+    observance_overrides: dict[tuple[str, str], dict[str, Any]] | None = None,
+    override_current_date: str = "",
+) -> dict[str, Any] | None:
+    """Build Sankashta Hara Chaturthi report header Panchanga info using the effective
+    confirmed (if set) or default calculated date, plus the next Chandramaana month's
+    Sankashta Hara Chaturthi date, moonrise, and weekday."""
+    sk_rule = {"calendar_type": "sankashta_chaturthi", "frequency": "monthly", "month_scope": "all"}
+    cur_occs = resolve_rule_for_month(
+        sk_rule,
+        year,
+        month,
+        loc,
+        lang=lang,
+        observance_overrides=observance_overrides,
+    )
+
+    cur_date_str = ""
+    if override_current_date and override_current_date != "SKIP":
+        try:
+            datetime.strptime(override_current_date, "%Y-%m-%d")
+            cur_date_str = override_current_date
+        except ValueError:
+            cur_date_str = ""
+
+    if not cur_date_str and cur_occs and cur_occs[0].date_str:
+        cur_date_str = cur_occs[0].date_str
+    if not cur_date_str:
+        return None
+
+    cur_computed_ref = (
+        (cur_occs[0].override_computed_date or cur_occs[0].date_str)
+        if cur_occs
+        else cur_date_str
+    )
+
+    cur_dt = date.fromisoformat(cur_date_str)
+    _, cur_mdays = get_month_days(cur_dt.year, cur_dt.month, loc)
+    cur_day = next((x for x in cur_mdays if x.gregorian_date == cur_dt), None)
+    if cur_day is None:
+        return None
+
+    samvatsara = _samvatsara_for_day(cur_day, lang)
+    chandramaana_month = _moonrise_lunar_month_label(cur_day, lang)
+    moonrise_ist = cur_day.moonrise_ist or t("no_moonrise_label", lang)
+    weekday = label_weekday(cur_day.weekday, lang)
+
+    # Locate next Chandramaana month's Sankashta Hara Chaturthi (scanning up to +3 Gregorian months)
+    next_info: dict[str, str] = {}
+    for offset in range(0, 4):
+        m_total = (year * 12 + (month - 1)) + offset
+        ny = m_total // 12
+        nm = (m_total % 12) + 1
+        next_occs = resolve_rule_for_month(
+            sk_rule,
+            ny,
+            nm,
+            loc,
+            lang=lang,
+            observance_overrides=observance_overrides,
+        )
+        for n_occ in next_occs:
+            nd_str = n_occ.date_str or ""
+            n_comp_ref = n_occ.override_computed_date or nd_str
+            if not nd_str or nd_str <= cur_date_str or n_comp_ref == cur_computed_ref:
+                continue
+            n_dt = date.fromisoformat(nd_str)
+            _, n_mdays = get_month_days(n_dt.year, n_dt.month, loc)
+            n_day = next((x for x in n_mdays if x.gregorian_date == n_dt), None)
+            if n_day is None:
+                continue
+            next_info = {
+                "next_date_str": nd_str,
+                "next_chandramaana_month": _moonrise_lunar_month_label(n_day, lang),
+                "next_moonrise_ist": n_day.moonrise_ist or t("no_moonrise_label", lang),
+                "next_weekday": label_weekday(n_day.weekday, lang),
+            }
+            break
+        if next_info:
+            break
+
+    return {
+        "samvatsara": samvatsara,
+        "chandramaana_month": chandramaana_month,
+        "date_str": cur_date_str,
+        "moonrise_ist": moonrise_ist,
+        "weekday": weekday,
+        **next_info,
+    }

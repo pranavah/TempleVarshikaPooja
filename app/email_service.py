@@ -138,6 +138,18 @@ def build_monthly_report_email(
         f"Total Scheduled: {report['total_count']} | Needs Admin Decision: {report['needs_decision_count']} | Admin Confirmed: {report['resolved_count']}",
         "",
     ]
+    sankashta_header = report.get("sankashta_header")
+    if sankashta_header:
+        text_lines.extend([
+            f"Samvatsara: {sankashta_header['samvatsara']} | Chandramaana Month (Amavasya Anta): {sankashta_header['chandramaana_month']}",
+            f"Date: {sankashta_header['date_str']} ({sankashta_header['weekday']}) | Moonrise: {sankashta_header['moonrise_ist']}",
+        ])
+        if sankashta_header.get("next_date_str"):
+            text_lines.append(
+                f"Next Sankashta Hara Chaturthi: {sankashta_header['next_date_str']} ({sankashta_header['next_chandramaana_month']}) | {sankashta_header['next_weekday']} | Moonrise: {sankashta_header['next_moonrise_ist']}"
+            )
+        text_lines.append("")
+
     if custom_note.strip():
         text_lines.extend([f"Note: {custom_note.strip()}", ""])
 
@@ -263,6 +275,26 @@ def build_monthly_report_email(
         else "<p>No poojas scheduled for this month.</p>"
     )
 
+    sh_block = ""
+    if sankashta_header:
+        sh_next = (
+            f"<div>Next Sankashta Hara Chaturthi: <strong>{html.escape(str(sankashta_header['next_date_str']))}</strong> "
+            f"({html.escape(str(sankashta_header['next_chandramaana_month']))}) | "
+            f"Weekday: <strong>{html.escape(str(sankashta_header['next_weekday']))}</strong> | "
+            f"Moonrise: <strong>{html.escape(str(sankashta_header['next_moonrise_ist']))}</strong></div>"
+            if sankashta_header.get("next_date_str")
+            else ""
+        )
+        sh_block = (
+            "<div style='padding:10px 12px;margin:10px 0;background:#faf5ef;border:1px solid #e5d8c5;border-left:4px solid #8b261d;font-size:13px;'>"
+            f"<div>Samvatsara: <strong>{html.escape(str(sankashta_header['samvatsara']))}</strong> | "
+            f"Chandramaana Month (Amavasya Anta): <strong>{html.escape(str(sankashta_header['chandramaana_month']))}</strong></div>"
+            f"<div>Date: <strong>{html.escape(str(sankashta_header['date_str']))}</strong> "
+            f"({html.escape(str(sankashta_header['weekday']))}) | "
+            f"Moonrise: <strong>{html.escape(str(sankashta_header['moonrise_ist']))}</strong></div>"
+            f"{sh_next}</div>"
+        )
+
     html_body = (
         "<!DOCTYPE html><html><body style='font-family:Segoe UI,Arial,sans-serif;color:#2a1f16;'>"
         "<div style='background:#8b261d;color:#fff8ed;padding:14px 18px;border-bottom:3px solid #d97706;'>"
@@ -275,7 +307,7 @@ def build_monthly_report_email(
         f"Total Scheduled: <strong>{report['total_count']}</strong> | "
         f"Needs Decision: <strong>{report['needs_decision_count']}</strong> | "
         f"Admin Confirmed: <strong>{report['resolved_count']}</strong></p>"
-        f"{note_block}{table_html}"
+        f"{sh_block}{note_block}{table_html}"
         "</div></body></html>"
     )
     msg.add_alternative(html_body, subtype="html", charset="utf-8")
