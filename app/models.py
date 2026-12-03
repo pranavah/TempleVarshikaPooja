@@ -47,6 +47,7 @@ class PoojaScheduleRule(BaseModel):
     pradosha_mode: Literal["recurring", "selected_dates"] = "recurring"
     selected_dates: list[str] = Field(default_factory=list)
     festival_key: str = ""
+    festival_label: str = ""
 
     @field_validator("weekday_occurrence")
     @classmethod
@@ -151,7 +152,9 @@ def _parse_selected_dates(raw: Any) -> list[str]:
     return valid
 
 
-def build_devotee_doc_from_form(form: dict[str, Any]) -> dict[str, Any]:
+def build_devotee_doc_from_form(
+    form: dict[str, Any], custom_festivals: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
     """Normalize submitted HTML form fields into a validated MongoDB document dict."""
     cal_type = str(form.get("calendar_type", "lunar_tithi"))
     freq = str(form.get("frequency", "yearly"))
@@ -202,13 +205,15 @@ def build_devotee_doc_from_form(form: dict[str, Any]) -> dict[str, Any]:
         month_scope = "all"
 
     festival_key = ""
+    festival_label = ""
     if cal_type == "festival":
         from app.festivals import get_festival_label, resolve_festival_key
 
         raw_fest = form.get("festival_key") or form.get("festival") or ""
-        festival_key = resolve_festival_key(str(raw_fest))
+        festival_key = resolve_festival_key(str(raw_fest), custom_festivals=custom_festivals)
         if not festival_key:
             raise ValueError("Please select a valid festival day.")
+        festival_label = get_festival_label(festival_key, custom_festivals=custom_festivals)
         freq = "monthly" if festival_key == "maasa_shivaraatri" else "yearly"
 
     if cal_type in ("lunar_tithi", "lunar_nakshatra"):
@@ -242,9 +247,7 @@ def build_devotee_doc_from_form(form: dict[str, Any]) -> dict[str, Any]:
     elif cal_type == "sankashta_chaturthi":
         default_pooja_name = "Sankashta Hara Chaturthi Pooja"
     elif cal_type == "festival" and festival_key:
-        from app.festivals import get_festival_label
-
-        default_pooja_name = get_festival_label(festival_key)
+        default_pooja_name = festival_label or festival_key
 
     rule = PoojaScheduleRule(
         calendar_type=cal_type,  # type: ignore[arg-type]
@@ -268,6 +271,7 @@ def build_devotee_doc_from_form(form: dict[str, Any]) -> dict[str, Any]:
         pradosha_mode=pradosha_mode,  # type: ignore[arg-type]
         selected_dates=selected_dates,
         festival_key=festival_key,
+        festival_label=festival_label,
     )
 
     payload = DevoteePayload(

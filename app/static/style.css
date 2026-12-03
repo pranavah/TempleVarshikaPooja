@@ -214,6 +214,20 @@ a:hover {
   box-shadow: var(--shadow);
 }
 
+.stat-card-link {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.stat-card-link:hover {
+  text-decoration: none;
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(92, 45, 22, 0.14);
+  border-color: var(--primary);
+}
+
 .stat-value {
   font-size: 1.85rem;
   font-weight: 700;
@@ -277,6 +291,13 @@ a:hover {
 .btn-sm {
   padding: 5px 10px;
   font-size: 0.8rem;
+}
+
+.btn:disabled,
+.btn[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
 }
 
 .badge {
@@ -431,6 +452,16 @@ tr.row-doubt {
   background: #fffaf0;
 }
 
+tr.row-just-updated {
+  background: #f0fdf4;
+  transition: background-color 0.6s ease;
+}
+
+tr.row-pending-focus {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
 .date-mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-weight: 700;
@@ -471,16 +502,29 @@ tr.row-doubt {
   gap: 8px;
 }
 
+.footer-credit {
+  flex: 1 0 100%;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  text-align: center;
+}
+
 .hidden {
   display: none !important;
 }
 
 @media print {
-  .no-print, .nav-bar, .topbar-controls, .footer {
+  .no-print, .topbar, .nav-bar, .topbar-controls, .footer {
     display: none !important;
   }
   body {
     background: #fff;
+  }
+  .container {
+    margin: 0 auto;
+    padding: 0;
+    max-width: 100%;
   }
   .card {
     box-shadow: none;

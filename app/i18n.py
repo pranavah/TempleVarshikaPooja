@@ -266,6 +266,7 @@ UI_STRINGS = {
         "nav_reports": "Monthly Report",
         "nav_explorer": "Panchanga Explorer",
         "nav_settings": "Temple Settings",
+        "nav_admin_manage": "Calendars, Festivals & Backup",
         "nav_account": "Security & Account",
         "nav_login": "Admin Login",
         "nav_logout": "Logout",
@@ -315,6 +316,25 @@ UI_STRINGS = {
         "admin_required": "Administrator login is required for creating/editing entries and resolving doubted dates.",
         "db_mode": "Database",
         "temple_location": "Temple Location",
+        "report_word": "Report",
+        "pooja_report_default": "Pooja Report",
+        "all_pooja_categories": "All Pooja Categories",
+        "col_name": "Name",
+        "col_krama_sankhye": "Krama Sankhye",
+        "col_date": "Date",
+        "col_receipt_number": "Receipt Number",
+        "col_seva_end": "Seva End",
+        "col_sankalpa_notes": "Sankalpa / Family Notes",
+        "ongoing_label": "Ongoing",
+        "scheduled_dates_label": "Scheduled Date(s)",
+        "total_scheduled_label": "Total Scheduled",
+        "samvatsara_label": "Samvatsara",
+        "chandramaana_month_amavasya_label": "Chandramaana Month (Amavasya Anta)",
+        "moonrise_label": "Moonrise",
+        "weekday_label": "Weekday",
+        "next_sankashta_label": "Next Chandramaana Month's Sankashta Hara Chaturthi",
+        "no_moonrise_label": "No Moonrise",
+        "adhika_prefix": "Adhika",
     },
     "kn": {
         "app_title": "ದೇವಸ್ಥಾನ ವಾರ್ಷಿಕ ಮತ್ತು ಶಾಶ್ವತ ಪೂಜಾ ನಿರ್ವಹಣೆ",
@@ -324,6 +344,7 @@ UI_STRINGS = {
         "nav_reports": "ಮಾಸಿಕ ವರದಿ",
         "nav_explorer": "ಪಂಚಾಂಗ ವೀಕ್ಷಕ",
         "nav_settings": "ದೇವಸ್ಥಾನದ ಸೆಟ್ಟಿಂಗ್ಸ್",
+        "nav_admin_manage": "ಕ್ಯಾಲೆಂಡರ್, ಹಬ್ಬಗಳು & ಬ್ಯಾಕಪ್",
         "nav_account": "ಭದ್ರತೆ ಮತ್ತು ಖಾತೆ",
         "nav_login": "ನಿರ್ವಾಹಕ ಲಾಗಿನ್",
         "nav_logout": "ಲಾಗ್ ಔಟ್",
@@ -373,6 +394,25 @@ UI_STRINGS = {
         "admin_required": "ಹೊಸ ನೋಂದಣಿ ಮತ್ತು ಸಂದಿಗ್ಧ ದಿನಾಂಕಗಳನ್ನು ದೃಢೀಕರಿಸಲು ನಿರ್ವಾಹಕರ ಲಾಗಿನ್ ಅಗತ್ಯವಿದೆ.",
         "db_mode": "ಡೇಟಾಬೇಸ್",
         "temple_location": "ದೇವಸ್ಥಾನದ ಸ್ಥಳ",
+        "report_word": "ವರದಿ",
+        "pooja_report_default": "ಪೂಜಾ ವರದಿ",
+        "all_pooja_categories": "ಎಲ್ಲಾ ಪೂಜಾ ವಿಧಗಳು",
+        "col_name": "ಹೆಸರು",
+        "col_krama_sankhye": "ಕ್ರಮ ಸಂಖ್ಯೆ",
+        "col_date": "ದಿನಾಂಕ",
+        "col_receipt_number": "ರಸೀದಿ ಸಂಖ್ಯೆ",
+        "col_seva_end": "ಸೇವಾ ಅಂತ್ಯ",
+        "col_sankalpa_notes": "ಸಂಕಲ್ಪ / ಕುಟುಂಬದ ವಿವರ",
+        "ongoing_label": "ನಿರಂತರ",
+        "scheduled_dates_label": "ನಿಗದಿತ ದಿನಾಂಕ(ಗಳು)",
+        "total_scheduled_label": "ಒಟ್ಟು ಪೂಜೆಗಳು",
+        "samvatsara_label": "ಸಂವತ್ಸರ",
+        "chandramaana_month_amavasya_label": "ಚಾಂದ್ರಮಾನ ಮಾಸ (ಅಮಾವಾಸ್ಯಾಂತ)",
+        "moonrise_label": "ಚಂದ್ರೋದಯ",
+        "weekday_label": "ವಾರ",
+        "next_sankashta_label": "ಮುಂದಿನ ಚಾಂದ್ರಮಾನ ಮಾಸದ ಸಂಕಷ್ಟಹರ ಚತುರ್ಥಿ",
+        "no_moonrise_label": "ಚಂದ್ರೋದಯವಿಲ್ಲ",
+        "adhika_prefix": "ಅಧಿಕ",
     },
     "sa": {
         "app_title": "मन्दिर वार्षिक एवं शाश्वत पूजा प्रबन्धनम्",
@@ -382,6 +422,7 @@ UI_STRINGS = {
         "nav_reports": "मासिक प्रतिवेदनम्",
         "nav_explorer": "पञ्चाङ्ग दर्शकः",
         "nav_settings": "मन्दिर विन्यासः",
+        "nav_admin_manage": "पञ्चाङ्ग-उत्सव-रक्षणम्",
         "nav_account": "सुरक्षा एवं खाता",
         "nav_login": "प्रबन्धक प्रवेशः",
         "nav_logout": "निर्गमः",
@@ -431,6 +472,25 @@ UI_STRINGS = {
         "admin_required": "नूतन प्रवेशाय तथा सन्दिग्ध दिनाङ्क निर्णयाय प्रबन्धक प्रवेशः आवश्यकः।",
         "db_mode": "दत्तांशकोशः",
         "temple_location": "मन्दिर स्थानम्",
+        "report_word": "प्रतिवेदनम्",
+        "pooja_report_default": "पूजा प्रतिवेदनम्",
+        "all_pooja_categories": "सर्वे पूजा वर्गाः",
+        "col_name": "नाम",
+        "col_krama_sankhye": "क्रम सङ्ख्या",
+        "col_date": "दिनाङ्कः",
+        "col_receipt_number": "रसीद सङ्ख्या",
+        "col_seva_end": "सेवा समाप्तिः",
+        "col_sankalpa_notes": "सङ्कल्प / कुटुम्ब विवरणम्",
+        "ongoing_label": "निरन्तरम्",
+        "scheduled_dates_label": "निश्चित दिनाङ्कः",
+        "total_scheduled_label": "कुल सङ्ख्या",
+        "samvatsara_label": "संवत्सरः",
+        "chandramaana_month_amavasya_label": "चान्द्रमासः (अमावास्यान्तः)",
+        "moonrise_label": "चन्द्रोदयः",
+        "weekday_label": "वासरः",
+        "next_sankashta_label": "आगामि चान्द्रमास सङ्कष्टहर चतुर्थी",
+        "no_moonrise_label": "चन्द्रोदयाभावः",
+        "adhika_prefix": "अधिक",
     },
 }
 
@@ -494,6 +554,16 @@ ORGANIZATION_TYPES = [
     ("other", {"en": "Other", "kn": "ಇತರ", "sa": "अन्यत्"}),
 ]
 
+POOJA_CATEGORIES: list[tuple[str, dict[str, str]]] = [
+    ("shashvata", {"en": "Shashvata Pooja", "kn": "ಶಾಶ್ವತ ಪೂಜೆ", "sa": "शाश्वत पूजा"}),
+    ("varshika", {"en": "Varshika Pooja", "kn": "ವಾರ್ಷಿಕ ಪೂಜೆ", "sa": "वार्षिक पूजा"}),
+    ("masika", {"en": "Masika Pooja", "kn": "ಮಾಸಿಕ ಪೂಜೆ", "sa": "मासिक पूजा"}),
+    ("pradosha", {"en": "Pradosha Pooja", "kn": "ಪ್ರದೋಷ ಪೂಜೆ", "sa": "प्रदोष पूजा"}),
+    ("saptahika", {"en": "Saptahika Pooja", "kn": "ಸಾಪ್ತಾಹಿಕ ಪೂಜೆ", "sa": "साप्ताहिक पूजा"}),
+    ("sankashta_chaturthi", {"en": "Sankashta Hara Chaturthi Pooja", "kn": "ಸಂಕಷ್ಟಹರ ಚತುರ್ಥಿ ಪೂಜೆ", "sa": "सङ्कष्टहर चतुर्थी पूजा"}),
+    ("satyanarayana_purnima", {"en": "Satyanarayana Pooja (Pournami)", "kn": "ಸತ್ಯನಾರಾಯಣ ಪೂಜೆ (ಹುಣ್ಣಿಮೆ)", "sa": "सत्यनारायण पूजा (पूर्णिमा)"}),
+]
+
 
 def label_organization_type(org_type: str, lang: str = "en") -> str:
     lang = lang if lang in SUPPORTED_LANGUAGES else "en"
@@ -509,3 +579,81 @@ def label_calendar_type(cal_type: str, lang: str = "en") -> str:
         if key == cal_type:
             return labels.get(lang, labels["en"])
     return cal_type
+
+
+def label_pooja_category(category: str, lang: str = "en") -> str:
+    lang = lang if lang in SUPPORTED_LANGUAGES else "en"
+    for key, labels in POOJA_CATEGORIES:
+        if key == category:
+            return labels.get(lang, labels["en"])
+    return category
+
+
+# 0-indexed (0=Prabhava .. 59=Akshaya) 60 Samvatsaras (Ontikoppal / Karnataka Chandramaana cycle)
+SAMVATSARAS: dict[int, dict[str, str]] = {
+    0: {"en": "Prabhava", "kn": "ಪ್ರಭವ", "sa": "प्रभव"},
+    1: {"en": "Vibhava", "kn": "ವಿಭವ", "sa": "विभव"},
+    2: {"en": "Shukla", "kn": "ಶುಕ್ಲ", "sa": "शुक्ल"},
+    3: {"en": "Pramoda", "kn": "ಪ್ರಮೋದೂತ", "sa": "प्रमोदूत"},
+    4: {"en": "Prajapati", "kn": "ಪ್ರಜೋತ್ಪತ್ತಿ", "sa": "प्रजापति"},
+    5: {"en": "Angirasa", "kn": "ಆಂಗೀರಸ", "sa": "अङ्गिरस"},
+    6: {"en": "Shrimukha", "kn": "ಶ್ರೀಮುಖ", "sa": "श्रीमुख"},
+    7: {"en": "Bhava", "kn": "ಭಾವ", "sa": "भाव"},
+    8: {"en": "Yuva", "kn": "ಯುವ", "sa": "युव"},
+    9: {"en": "Dhatu", "kn": "ಧಾತು", "sa": "धातु"},
+    10: {"en": "Ishvara", "kn": "ಈಶ್ವರ", "sa": "ईश्वर"},
+    11: {"en": "Bahudhanya", "kn": "ಬಹುಧಾನ್ಯ", "sa": "बहुधान्य"},
+    12: {"en": "Pramathi", "kn": "ಪ್ರಮಾಥಿ", "sa": "प्रमाथी"},
+    13: {"en": "Vikrama", "kn": "ವಿಕ್ರಮ", "sa": "विक्रम"},
+    14: {"en": "Vrisha", "kn": "ವೃಷ", "sa": "वृष"},
+    15: {"en": "Chitrabhanu", "kn": "ಚಿತ್ರಭಾನು", "sa": "चित्रभानु"},
+    16: {"en": "Svabhanu", "kn": "ಸ್ವಭಾನು", "sa": "स्वभानु"},
+    17: {"en": "Tarana", "kn": "ತಾರಣ", "sa": "तारण"},
+    18: {"en": "Parthiva", "kn": "ಪಾರ್ಥಿವ", "sa": "पार्थिव"},
+    19: {"en": "Vyaya", "kn": "ವ್ಯಯ", "sa": "व्यय"},
+    20: {"en": "Sarvajit", "kn": "ಸರ್ವಜಿತ್", "sa": "सर्वजित्"},
+    21: {"en": "Sarvadhari", "kn": "ಸರ್ವಧಾರಿ", "sa": "सर्वधारी"},
+    22: {"en": "Virodhi", "kn": "ವಿರೋಧಿ", "sa": "विरोधी"},
+    23: {"en": "Vikriti", "kn": "ವಿಕೃತಿ", "sa": "विकृति"},
+    24: {"en": "Khara", "kn": "ಖರ", "sa": "खर"},
+    25: {"en": "Nandana", "kn": "ನಂದನ", "sa": "नन्दन"},
+    26: {"en": "Vijaya", "kn": "ವಿಜಯ", "sa": "विजय"},
+    27: {"en": "Jaya", "kn": "ಜಯ", "sa": "जय"},
+    28: {"en": "Manmatha", "kn": "ಮನ್ಮಥ", "sa": "मन्मथ"},
+    29: {"en": "Durmukhi", "kn": "ದುರ್ಮುಖಿ", "sa": "दुर्मुखि"},
+    30: {"en": "Hevilambi", "kn": "ಹೇವಿಳಂಬಿ", "sa": "हेविलम्बि"},
+    31: {"en": "Vilambi", "kn": "ವಿಳಂಬಿ", "sa": "विलम्बि"},
+    32: {"en": "Vikari", "kn": "ವಿಕಾರಿ", "sa": "विकारि"},
+    33: {"en": "Sharvari", "kn": "ಶಾರ್ವರಿ", "sa": "शार्वरी"},
+    34: {"en": "Plava", "kn": "ಪ್ಲವ", "sa": "प्लव"},
+    35: {"en": "Shubhakrit", "kn": "ಶುಭಕೃತ್", "sa": "शुभकृत्"},
+    36: {"en": "Shobhakrit", "kn": "ಶೋಭಕೃತ್", "sa": "शोभकृत्"},
+    37: {"en": "Krodhi", "kn": "ಕ್ರೋಧಿ", "sa": "क्रोधी"},
+    38: {"en": "Vishvavasu", "kn": "ವಿಶ್ವಾವಸು", "sa": "विश्वावसु"},
+    39: {"en": "Parabhava", "kn": "ಪರಾಭವ", "sa": "पराभव"},
+    40: {"en": "Plavanga", "kn": "ಪ್ಲವಂಗ", "sa": "प्लवङ्ग"},
+    41: {"en": "Kilaka", "kn": "ಕೀಲಕ", "sa": "कीलक"},
+    42: {"en": "Saumya", "kn": "ಸೌಮ್ಯ", "sa": "सौम्य"},
+    43: {"en": "Sadharana", "kn": "ಸಾಧಾರಣ", "sa": "साधारण"},
+    44: {"en": "Virodhikrit", "kn": "ವಿರೋಧಿಕೃತ್", "sa": "विरोधिकृत्"},
+    45: {"en": "Paridhavi", "kn": "ಪರಿಧಾವಿ", "sa": "परिधावि"},
+    46: {"en": "Pramadicha", "kn": "ಪ್ರಮಾದೀಚ", "sa": "प्रमादीच"},
+    47: {"en": "Ananda", "kn": "ಆನಂದ", "sa": "आनन्द"},
+    48: {"en": "Rakshasa", "kn": "ರಾಕ್ಷಸ", "sa": "राक्षस"},
+    49: {"en": "Nala", "kn": "ನಳ", "sa": "नल"},
+    50: {"en": "Pingala", "kn": "ಪಿಂಗಳ", "sa": "पिङ्गल"},
+    51: {"en": "Kalayukti", "kn": "ಕಾಳಯುಕ್ತಿ", "sa": "कालयुक्ति"},
+    52: {"en": "Siddharthi", "kn": "ಸಿದ್ಧಾರ್ಥಿ", "sa": "सिद्धार्थि"},
+    53: {"en": "Raudri", "kn": "ರೌದ್ರಿ", "sa": "रौद्री"},
+    54: {"en": "Durmati", "kn": "ದುರ್ಮತಿ", "sa": "दुर्मति"},
+    55: {"en": "Dundubhi", "kn": "ದುಂದುಭಿ", "sa": "दुन्दुभि"},
+    56: {"en": "Rudhirodgari", "kn": "ರುಧಿರೋದ್ಗಾರಿ", "sa": "रुधिरोद्गारी"},
+    57: {"en": "Raktakshi", "kn": "ರಕ್ತಾಕ್ಷಿ", "sa": "रक्ताक्षि"},
+    58: {"en": "Krodhana", "kn": "ಕ್ರೋಧನ", "sa": "क्रोधन"},
+    59: {"en": "Akshaya", "kn": "ಅಕ್ಷಯ", "sa": "अक्षय"},
+}
+
+
+def label_samvatsara(sam_idx: int, lang: str = "en") -> str:
+    lang = lang if lang in SUPPORTED_LANGUAGES else "en"
+    return SAMVATSARAS.get(sam_idx % 60, {}).get(lang, str(sam_idx))

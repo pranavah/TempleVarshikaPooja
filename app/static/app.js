@@ -394,5 +394,312 @@
     if (prevBtn) {
       prevBtn.addEventListener("click", refreshRulePreview);
     }
+    initReportResolutionHandlers();
   });
+
+  function initReportResolutionHandlers() {
+    var table = qs("reports-table");
+    if (!table) return;
+
+    var resolvedLabel = table.dataset.resolvedLabel || "Admin Confirmed";
+    var doubtLabel = table.dataset.doubtLabel || "Needs Admin Decision";
+    var liveBanner = qs("reports-live-status");
+    var pendingCountEl = qs("report-needs-decision-count");
+    var resolvedCountEl = qs("report-resolved-count");
+
+    function showLiveStatus(message) {
+      if (!liveBanner) return;
+      liveBanner.textContent = message;
+      liveBanner.classList.remove("hidden");
+    }
+
+    function adjustCount(el, delta) {
+      if (!el || !delta) return;
+      var cur = parseInt(el.textContent, 10);
+      if (isNaN(cur)) cur = 0;
+      el.textContent = String(Math.max(0, cur + delta));
+    }
+
+    function findNextPendingRow(currentRow) {
+      var rows = Array.prototype.slice.call(table.querySelectorAll("tbody tr"));
+      var curIdx = rows.indexOf(currentRow);
+      for (var i = curIdx + 1; i < rows.length; i++) {
+        if (rows[i].dataset.pending === "true") return rows[i];
+      }
+      for (var j = 0; j < curIdx; j++) {
+        if (rows[j].dataset.pending === "true") return rows[j];
+      }
+      return null;
+    }
+
+    function refreshSameDayGroups() {
+      var rows = Array.prototype.slice.call(table.querySelectorAll("tbody tr"));
+      var countsByDate = {};
+      rows.forEach(function (r) {
+        if (r.dataset.pending === "true") {
+          var cd = r.dataset.computedDate || "";
+          if (cd) countsByDate[cd] = (countsByDate[cd] || 0) + 1;
+        }
+      });
+      rows.forEach(function (r) {
+        var wrap = r.querySelector(".js-same-day-wrap");
+        if (!wrap) return;
+        var cb = wrap.querySelector("input[name='apply_same_day']");
+        var lbl = wrap.querySelector(".js-same-day-label");
+        var cd = r.dataset.computedDate || "";
+        var cnt = countsByDate[cd] || 0;
+        if (r.dataset.pending === "true" && cnt > 1) {
+          wrap.classList.remove("hidden");
+          if (lbl) lbl.textContent = "Confirm all " + cnt + " pending entries on " + cd + " together";
+        } else {
+          wrap.classList.add("hidden");
+          if (cb) cb.checked = false;
+        }
+      });
+    }
+
+    function applyRowSavedState(targetRow, data) {
+      if (!targetRow) return;
+      var targetCell = targetRow.querySelector(".js-report-decision-cell");
+      var dateCell = targetRow.querySelector(".js-report-date-cell");
+      var badge = targetCell ? targetCell.querySelector(".js-status-badge") : null;
+      var metaEl = targetCell ? targetCell.querySelector(".js-resolved-meta") : null;
+      var editBar = targetCell ? targetCell.querySelector(".js-confirmed-edit-bar") : null;
+      var editor = targetCell ? targetCell.querySelector(".js-decision-editor") : null;
+      var targetForm = targetCell ? targetCell.querySelector("form.js-resolve-form") : null;
+      var clearBtn = targetForm ? targetForm.querySelector(".js-clear-override-btn") : null;
+      var cancelBtn = targetForm ? targetForm.querySelector(".js-cancel-edit-btn") : null;
+      var sameDayWrap = targetForm ? targetForm.querySelector(".js-same-day-wrap") : null;
+      var computedDate = targetRow.dataset.computedDate || "";
+      var wasPending = targetRow.dataset.pending === "true";
+      var wasResolved = targetRow.dataset.resolved === "true";
+
+      if (dateCell) {
+        var dHtml = escapeHtml(data.final_date);
+        if (computedDate && computedDate !== data.final_date) {
+          dHtml += "<div class='small-muted'>Computed: " + escapeHtml(computedDate) + "</div>";
+        }
+        dateCell.innerHTML = dHtml;
+      }
+      if (badge) {
+        badge.className = "badge " + (data.final_date === "SKIP" ? "badge-warning" : "badge-success") + " js-status-badge";
+        badge.textContent = data.final_date === "SKIP" ? (resolvedLabel + " (Skipped)") : resolvedLabel;
+      }
+      if (metaEl) {
+        metaEl.textContent = "By " + data.resolved_by + (data.note ? " \u2014 " + data.note : "");
+        metaEl.classList.remove("hidden");
+      }
+      if (targetForm) {
+        var noteField = targetForm.querySelector("input[name='note']");
+        if (noteField) noteField.value = data.note || "";
+        var selField = targetForm.querySelector("select[name='selected_date']");
+        if (selField) {
+          var matchedOpt = false;
+          for (var i = 0; i < selField.options.length; i++) {
+            if (selField.options[i].value === data.final_date) {
+              selField.value = data.final_date;
+              matchedOpt = true;
+              break;
+            }
+          }
+          if (!matchedOpt && data.final_date !== "SKIP") {
+            selField.value = "CUSTOM";
+            var customInput = targetForm.querySelector("input[name='custom_date']");
+            if (customInput) customInput.value = data.final_date;
+          }
+          if (selField.dataset.customId) {
+            window.toggleCustomDateInput(selField, selField.dataset.customId);
+          }
+        }
+      }
+      if (sameDayWrap) {
+        sameDayWrap.classList.add("hidden");
+        var sdCb = sameDayWrap.querySelector("input[name='apply_same_day']");
+        if (sdCb) sdCb.checked = false;
+      }
+      if (clearBtn) clearBtn.classList.remove("hidden");
+      if (cancelBtn) cancelBtn.classList.remove("hidden");
+      if (editor) editor.classList.add("hidden");
+      if (editBar) editBar.classList.remove("hidden");
+
+      targetRow.classList.remove("row-doubt", "row-pending-focus");
+      targetRow.classList.add("row-just-updated");
+      targetRow.dataset.pending = "false";
+      targetRow.dataset.resolved = "true";
+
+      if (wasPending) adjustCount(pendingCountEl, -1);
+      if (!wasResolved) adjustCount(resolvedCountEl, 1);
+    }
+
+    table.querySelectorAll(".js-edit-decision").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var cell = btn.closest(".js-report-decision-cell");
+        if (!cell) return;
+        var editBar = cell.querySelector(".js-confirmed-edit-bar");
+        var editor = cell.querySelector(".js-decision-editor");
+        if (editBar) editBar.classList.add("hidden");
+        if (editor) {
+          editor.classList.remove("hidden");
+          var sel = editor.querySelector("select[name='selected_date']");
+          if (sel) {
+            if (sel.dataset.customId) {
+              window.toggleCustomDateInput(sel, sel.dataset.customId);
+            }
+            sel.focus();
+          }
+        }
+      });
+    });
+
+    table.querySelectorAll(".js-cancel-edit-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var cell = btn.closest(".js-report-decision-cell");
+        if (!cell) return;
+        var editBar = cell.querySelector(".js-confirmed-edit-bar");
+        var editor = cell.querySelector(".js-decision-editor");
+        var errBox = cell.querySelector(".js-resolve-error");
+        if (errBox) errBox.classList.add("hidden");
+        if (editor) editor.classList.add("hidden");
+        if (editBar) editBar.classList.remove("hidden");
+      });
+    });
+
+    table.querySelectorAll("form.js-resolve-form").forEach(function (form) {
+      form.addEventListener("submit", async function (e) {
+        e.preventDefault();
+        var row = form.closest("tr");
+        var cell = form.closest(".js-report-decision-cell");
+        if (!row || !cell) return;
+
+        var errBox = form.querySelector(".js-resolve-error");
+        if (errBox) errBox.classList.add("hidden");
+
+        var submitter = e.submitter || null;
+        var actionVal = submitter && submitter.value ? submitter.value : "save";
+        var formData = new FormData(form);
+        formData.set("action", actionVal);
+
+        var buttons = form.querySelectorAll("button[type='submit']");
+        buttons.forEach(function (b) { b.disabled = true; });
+
+        try {
+          var resp = await fetch(form.getAttribute("action") || "/reports/resolve", {
+            method: "POST",
+            body: formData,
+            headers: {
+              Accept: "application/json",
+              "X-Requested-With": "fetch",
+            },
+          });
+          var data = await resp.json();
+          if (!resp.ok || !data.ok) {
+            if (errBox) {
+              errBox.textContent = (data && data.error) ? data.error : "Could not save decision.";
+              errBox.classList.remove("hidden");
+            }
+            return;
+          }
+
+          var dateCell = row.querySelector(".js-report-date-cell");
+          var badge = cell.querySelector(".js-status-badge");
+          var metaEl = cell.querySelector(".js-resolved-meta");
+          var editBar = cell.querySelector(".js-confirmed-edit-bar");
+          var editor = cell.querySelector(".js-decision-editor");
+          var clearBtn = form.querySelector(".js-clear-override-btn");
+          var cancelBtn = form.querySelector(".js-cancel-edit-btn");
+          var computedDate = row.dataset.computedDate || "";
+          var wasPending = row.dataset.pending === "true";
+          var wasResolved = row.dataset.resolved === "true";
+          var hasDoubt = row.dataset.hasDoubt === "true";
+
+          if (data.action === "saved") {
+            var updatedItems = (data.updated_items && data.updated_items.length)
+              ? data.updated_items
+              : [{ devotee_id: row.dataset.devoteeId, occurrence_key: row.dataset.occurrenceKey }];
+            updatedItems.forEach(function (item) {
+              var targetRow = qs("report-row-" + item.devotee_id + "-" + item.occurrence_key) || row;
+              applyRowSavedState(targetRow, data);
+            });
+            refreshSameDayGroups();
+
+            var countLabel = updatedItems.length > 1 ? (" across " + updatedItems.length + " entries") : "";
+            var nextPending = findNextPendingRow(row);
+            if (nextPending) {
+              showLiveStatus("Saved decision (" + data.final_date + ")" + countLabel + ". Moved to next pending confirmation.");
+              table.querySelectorAll("tbody tr.row-pending-focus").forEach(function (r) {
+                r.classList.remove("row-pending-focus");
+              });
+              nextPending.classList.add("row-pending-focus");
+              nextPending.scrollIntoView({ behavior: "smooth", block: "center" });
+              var nextSel = nextPending.querySelector("select[name='selected_date']");
+              if (nextSel) {
+                try { nextSel.focus({ preventScroll: true }); } catch (_e) { nextSel.focus(); }
+              }
+            } else {
+              showLiveStatus("Saved decision (" + data.final_date + ")" + countLabel + ". No pending confirmations remain for this view.");
+            }
+          } else if (data.action === "cleared") {
+            if (dateCell) {
+              dateCell.textContent = computedDate;
+            }
+            if (metaEl) {
+              metaEl.textContent = "";
+              metaEl.classList.add("hidden");
+            }
+            var noteInput = form.querySelector("input[name='note']");
+            if (noteInput) noteInput.value = "";
+            var sel = form.querySelector("select[name='selected_date']");
+            if (sel && computedDate) {
+              for (var k = 0; k < sel.options.length; k++) {
+                if (sel.options[k].value === computedDate) {
+                  sel.value = computedDate;
+                  break;
+                }
+              }
+              if (sel.dataset.customId) {
+                window.toggleCustomDateInput(sel, sel.dataset.customId);
+              }
+            }
+            if (wasResolved) adjustCount(resolvedCountEl, -1);
+            if (hasDoubt) {
+              if (!wasPending) adjustCount(pendingCountEl, 1);
+              row.dataset.pending = "true";
+              row.dataset.resolved = "false";
+              row.classList.add("row-doubt");
+              row.classList.remove("row-just-updated");
+              if (badge) {
+                badge.className = "badge badge-warning js-status-badge";
+                badge.textContent = doubtLabel;
+              }
+              if (clearBtn) clearBtn.classList.add("hidden");
+              if (cancelBtn) cancelBtn.classList.add("hidden");
+              if (editBar) editBar.classList.add("hidden");
+              if (editor) editor.classList.remove("hidden");
+              refreshSameDayGroups();
+              showLiveStatus("Override cleared; reverted to computed Panchanga date.");
+            } else {
+              row.dataset.pending = "false";
+              row.dataset.resolved = "false";
+              row.classList.remove("row-doubt", "row-just-updated");
+              if (badge) {
+                badge.className = "badge badge-success js-status-badge";
+                badge.textContent = "Confirmed";
+              }
+              if (editor) editor.classList.add("hidden");
+              if (editBar) editBar.classList.add("hidden");
+              refreshSameDayGroups();
+              showLiveStatus("Override cleared; reverted to confirmed Panchanga date.");
+            }
+          }
+        } catch (err) {
+          if (errBox) {
+            errBox.textContent = "Request failed: " + String(err);
+            errBox.classList.remove("hidden");
+          }
+        } finally {
+          buttons.forEach(function (b) { b.disabled = false; });
+        }
+      });
+    });
+  }
 })();

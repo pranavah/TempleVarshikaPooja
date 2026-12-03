@@ -105,6 +105,74 @@ def decrypt_secret(stored_value: str, secret_key: str) -> str:
         return ""
 
 
+def _derive_backup_keys(secret_key: str, passphrase: str, salt: bytes) -> tuple[bytes, bytes, str]:
+    """Derive 256-bit enc_key and mac_key for encrypted DB & settings backups."""
+    cleaned_pass = passphrase.strip()
+    if cleaned_pass:
+        master = hashlib.pbkdf2_hmac(
+            "sha256", cleaned_pass.encode("utf-8"), salt, 100_000, dklen=64
+        )
+        return master[:32], master[32:], "pbkdf2"
+    enc_key = hashlib.sha256(salt + secret_key.encode("utf-8") + b":backup:enc:v1").digest()
+    mac_key = hashlib.sha256(salt + secret_key.encode("utf-8") + b":backup:mac:v1").digest()
+    return enc_key, mac_key, "app_secret"
+
+
+def encrypt_backup_bytes(plaintext: str | bytes, secret_key: str, passphrase: str = "") -> bytes:
+    """Encrypt DB/settings JSON snapshot using Encrypt-then-MAC (SHA-256 CTR + HMAC-SHA256)."""
+    pt_bytes = plaintext.encode("utf-8") if isinstance(plaintext, str) else plaintext
+    salt = secrets.token_bytes(16)
+    nonce = secrets.token_bytes(16)
+    enc_key, mac_key, kdf_mode = _derive_backup_keys(secret_key, passphrase, salt)
+    ks = _keystream(enc_key, nonce, len(pt_bytes))
+    ct = bytes(a ^ b for a, b in zip(pt_bytes, ks))
+    header_info = f"tvp_bak:v1:{kdf_mode}".encode("ascii")
+    tag = hmac.new(mac_key, header_info + salt + nonce + ct, hashlib.sha256).digest()
+    envelope = {
+        "format": "tvp_encrypted_backup_v1",
+        "kdf": kdf_mode,
+        "salt": base64.urlsafe_b64encode(salt).decode("ascii"),
+        "nonce": base64.urlsafe_b64encode(nonce).decode("ascii"),
+        "tag": base64.urlsafe_b64encode(tag).decode("ascii"),
+        "ciphertext": base64.urlsafe_b64encode(ct).decode("ascii"),
+    }
+    return json.dumps(envelope, indent=2).encode("utf-8")
+
+
+def decrypt_backup_bytes(raw_bytes: bytes, secret_key: str, passphrase: str = "") -> str:
+    """Authenticate and decrypt a .tvpbak backup file created by encrypt_backup_bytes."""
+    try:
+        envelope = json.loads(raw_bytes.decode("utf-8"))
+        if not isinstance(envelope, dict) or envelope.get("format") != "tvp_encrypted_backup_v1":
+            raise ValueError("Unsupported or invalid backup file format.")
+        kdf_mode = str(envelope.get("kdf", ""))
+        if kdf_mode not in ("pbkdf2", "app_secret"):
+            raise ValueError("Unsupported backup key-derivation mode.")
+        if kdf_mode == "pbkdf2" and not passphrase.strip():
+            raise ValueError("This backup file requires the encryption passphrase used during export.")
+        salt = base64.urlsafe_b64decode(str(envelope["salt"]).encode("ascii"))
+        nonce = base64.urlsafe_b64decode(str(envelope["nonce"]).encode("ascii"))
+        tag = base64.urlsafe_b64decode(str(envelope["tag"]).encode("ascii"))
+        ct = base64.urlsafe_b64decode(str(envelope["ciphertext"]).encode("ascii"))
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"Corrupted backup file envelope: {exc}") from exc
+
+    use_pass = passphrase if kdf_mode == "pbkdf2" else ""
+    enc_key, mac_key, _ = _derive_backup_keys(secret_key, use_pass, salt)
+    header_info = f"tvp_bak:v1:{kdf_mode}".encode("ascii")
+    expected_tag = hmac.new(mac_key, header_info + salt + nonce + ct, hashlib.sha256).digest()
+    if not hmac.compare_digest(tag, expected_tag):
+        raise ValueError("Decryption failed: wrong passphrase, mismatched SECRET_KEY, or tampered backup.")
+    ks = _keystream(enc_key, nonce, len(ct))
+    pt = bytes(a ^ b for a, b in zip(ct, ks))
+    try:
+        return pt.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError("Decrypted backup is corrupted or not valid UTF-8.") from exc
+
+
 def _sign_payload(payload: dict[str, Any], secret_key: str) -> str:
     payload_b64 = base64.urlsafe_b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
     sig = hmac.new(

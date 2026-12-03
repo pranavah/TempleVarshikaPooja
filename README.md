@@ -29,6 +29,10 @@ A Python (FastAPI + Jinja2 + Swiss Ephemeris + MongoDB) web application for mana
   - Create, search, edit (`/devotees/{devotee_id}/edit`), deactivate, and delete devotee registrations with live rule preview (`/api/preview-rule` and `/api/upcoming-pradoshas`).
   - Download pre-configured **Excel (`.xlsx`)** templates (`/devotees/import/template.xlsx`) with **Data Validation dropdowns** (including `preferred_language`, `pooja_category`, `active`, `calendar_type`, `frequency`, `month_scope`, `lunar_month`, `solar_month`, `gregorian_month`, `gregorian_day`, `paksha`, `tithi`, `nakshatra`, `weekday`, `adhika_preference`, `festival_key`, etc.) or CSV templates (`/devotees/import/template.csv`), supporting comma-separated month lists in weekly schedules and dry-run validation.
   - On duplicate detection (`skip_duplicates`), lists **Skipped Duplicate Rows** with row number, devotee details, computed rule, and skip reason (*existing DB record* vs *duplicate earlier row in file*), with options to **Force Import Selected Skipped Rows** (`/devotees/import/force`) or force-import all rows directly during upload (`force_import`).
+- **Admin Calendar, Festival Management & Encrypted Backups (`/admin/manage`)**:
+  - **Enable / Disable Calendars (`/admin/calendars`)**: Choose which calendar rules are selectable on the New Devotee Registration form (`/devotees/new`, keeping at least one enabled), while preserving `(Disabled)` labels when editing existing registrations and keeping full filtering in the Devotee Directory and Monthly Reports.
+  - **Custom Festivals & Disabled-State Preservation (`/admin/festivals/add`, `/admin/festivals/toggle`)**: Add custom festivals (`lunar_tithi`, `lunar_nakshatra`, `solar_date`, or `gregorian_date`) with Dharma/Nirnaya Sindhu *Kala-Vyapti* window selection (`udaya`, `purvahna`, `madhyahna`, `aparahna`, `pradosha`, `nishitha`, `arunodaya`); removing any built-in or custom festival keeps it in **Disabled Festivals** so it is hidden from Panchanga Explorer, new registrations, and rule previews until restored.
+  - **Encrypted DB & Settings Backup / Restore (`/admin/backup/export`, `/admin/backup/import`)**: Export all collections (`devotees`, `date_overrides`, `settings`, `admins`) into an encrypted, HMAC-authenticated `.tvpbak` file (using an optional PBKDF2-HMAC-SHA256 passphrase or the app `SECRET_KEY`), and decrypt/verify before restoring from a backup archive.
 - **Doubt Detection, Month-wise Reports, CSV Export & Email Delivery**:
   - Flags Vriddhi, Kshaya, near-sunrise/moonrise transitions, multiple monthly occurrences, Adhika Maasa, and Gregorian day overflow; admins can pick a candidate date, custom `yyyy-MM-dd` date, or Skip (`/reports/resolve`).
   - Generates printable monthly reports (`/reports`), UTF-8 CSV exports (`/reports/export.csv`), and **SMTP email reports** (`/reports/email`) configured in **Temple Settings** (`/settings`, `/settings/email`, `/settings/email/test`).
@@ -60,17 +64,17 @@ A Python (FastAPI + Jinja2 + Swiss Ephemeris + MongoDB) web application for mana
 ## Project Structure
 
 - `run.py` — Uvicorn entrypoint reading `APP_HOST` and `APP_PORT` from configuration
-- `app/main.py` — FastAPI routes, middleware, OAuth SSO, CRUD, reports, email, and Panchanga Explorer
+- `app/main.py` — FastAPI routes, middleware, OAuth SSO, CRUD, reports, email, Panchanga Explorer, and admin manage/backup routes
 - `app/panchanga.py` — Swiss Ephemeris Panchanga engine, Tithi/Nakshatra/Moonrise/Solar rules, doubt flags
-- `app/festivals.py` — Dharma Sindhu & Nirnaya Sindhu Kala-Vyapti festival, vrata, sankramana, and utsavam engine
+- `app/festivals.py` — Dharma Sindhu & Nirnaya Sindhu Kala-Vyapti festival, custom festival, sankramana, and utsavam engine
 - `app/bulk_import.py` — `.xlsx` (Data Validation dropdowns) and `.csv` template generation and bulk import parser
-- `app/auth.py` — Salted `scrypt` password hashing, session signing, secret encryption, login rate limiter
+- `app/auth.py` — Salted `scrypt` password hashing, session signing, secret encryption, encrypted backup crypto, login rate limiter
 - `app/email_service.py` — SMTP configuration, monthly HTML/CSV report emailing, recipient parsing
 - `app/report.py` — Monthly schedule builder, summary counts, and CSV export
 - `app/models.py` — Devotee form parsing, advance seva end-date computation, rule serialization
-- `app/db.py` — MongoDB and JSON-persisted `mongomock` database manager
+- `app/db.py` — MongoDB and JSON-persisted `mongomock` database manager with full JSON backup export/restore
 - `app/i18n.py` — English, Kannada, and Sanskrit/Devanagari labels and calendars
-- `tests/` — Pytest test suites covering Panchanga, festivals, sevas/Pradosha, bulk import, email, OAuth/security, and CRUD
+- `tests/` — Pytest test suites covering Panchanga, festivals, sevas/Pradosha, bulk import, email, OAuth/security, admin management/encrypted backups, and CRUD
 
 ## Running Tests
 

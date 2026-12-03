@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block page_title %}{{ temple_display_name }} — {{ label_gregorian_month(selected_month) }} {{ selected_year }} {{ report.report_title }}{% endblock %}
 {% block content %}
 {% if msg == 'resolved' %}
   <div class="alert alert-success">Administrator date decision saved for this month.</div>
@@ -13,9 +14,12 @@
 
 <div class="card no-print">
   <div class="card-header">
-    <h2>{{ t('nav_reports') }} — {{ label_gregorian_month(selected_month) }} {{ selected_year }}</h2>
+    <h2>{{ t('nav_reports') }} — {{ label_gregorian_month(selected_month) }} {{ selected_year }} ({{ report.report_title }})</h2>
     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-      <a href="/reports/export.csv?year={{ selected_year }}&month={{ selected_month }}&calendar_type={{ selected_cal_type }}" class="btn btn-sm btn-secondary">{{ t('export_csv') }}</a>
+      {% if admin %}
+        <a href="/admin/panchanga-dates?year={{ selected_year }}" class="btn btn-sm btn-secondary">Confirm Yearly Observance Dates</a>
+      {% endif %}
+      <a href="/reports/export.csv?year={{ selected_year }}&month={{ selected_month }}&calendar_type={{ selected_cal_type | urlencode }}&pooja_category={{ selected_pooja_category | urlencode }}" class="btn btn-sm btn-secondary">{{ t('export_csv') }}</a>
       <button type="button" onclick="window.print()" class="btn btn-sm btn-secondary">{{ t('print_report') }}</button>
     </div>
   </div>
@@ -30,6 +34,15 @@
       <select id="month" name="month">
         {% for m in gregorian_months %}
           <option value="{{ m.value }}" {% if selected_month == m.value %}selected{% endif %}>{{ m.value }} — {{ m.label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-group">
+      <label for="pooja_category">{{ t('pooja_category') }}</label>
+      <select id="pooja_category" name="pooja_category">
+        <option value="">{{ t('all_pooja_categories') }}</option>
+        {% for pc in pooja_categories %}
+          <option value="{{ pc.value }}" {% if selected_pooja_category == pc.value %}selected{% endif %}>{{ pc.label }}</option>
         {% endfor %}
       </select>
     </div>
@@ -63,6 +76,7 @@
       <input type="hidden" name="year" value="{{ selected_year }}" />
       <input type="hidden" name="month" value="{{ selected_month }}" />
       <input type="hidden" name="calendar_type" value="{{ selected_cal_type }}" />
+      <input type="hidden" name="pooja_category" value="{{ selected_pooja_category }}" />
       <input type="hidden" name="only_doubts" value="{{ 'true' if only_doubts else '' }}" />
       <div class="form-grid">
         <div class="form-group">
@@ -71,7 +85,7 @@
         </div>
         <div class="form-group">
           <label for="subject_override">Subject (optional)</label>
-          <input type="text" id="subject_override" name="subject_override" placeholder="{{ temple_display_name }} — {{ label_gregorian_month(selected_month) }} {{ selected_year }} Pooja Report" />
+          <input type="text" id="subject_override" name="subject_override" placeholder="{{ temple_display_name }} — {{ label_gregorian_month(selected_month) }} {{ selected_year }} {{ report.report_title }}" />
         </div>
         <div class="form-group">
           <label for="custom_note">Optional Note / Message</label>
@@ -91,18 +105,51 @@
 
 <div class="card">
   <div class="card-header">
-    <div>
-      <h3>{{ temple_display_name }} — {{ label_gregorian_month(selected_month) }} {{ selected_year }} Pooja Report</h3>
+    <div style="width: 100%;">
+      <h3 id="report-header-title">{{ temple_display_name }} — {{ label_gregorian_month(selected_month) }} {{ selected_year }} {{ report.report_title }}</h3>
       <div class="small-muted">
         {% if temple_org_label %}{{ temple_org_label }} | {% endif %}
         {% if settings.get('temple_address') %}{{ settings.get('temple_address') }} | {% endif %}
         {% if settings.get('temple_phone') %}Tel: {{ settings.get('temple_phone') }} | {% endif %}
         {% if settings.get('temple_email') %}{{ settings.get('temple_email') }} | {% endif %}
         {{ report.location.city }}
+        {% if report.report_variant == 'seva_end_my' and report.scheduled_dates and not report.sankashta_header %} | {{ t('scheduled_dates_label') }}: <span class="date-mono">{{ report.scheduled_dates | join(', ') }}</span>{% endif %}
       </div>
-      <div class="small-muted">Total Scheduled: <strong>{{ report.total_count }}</strong> | {{ t('doubt_badge') }}: <strong>{{ report.needs_decision_count }}</strong> | {{ t('resolved_badge') }}: <strong>{{ report.resolved_count }}</strong></div>
+      {% if report.sankashta_header %}
+        {% set sh = report.sankashta_header %}
+        <div id="sankashta-report-header" style="margin: 10px 0; padding: 10px 12px; background: var(--surface-alt); border: 1px solid var(--border); border-left: 4px solid var(--primary); border-radius: 8px; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px;">
+          <div>
+            <div class="small-muted">{{ t('samvatsara_label') }}</div>
+            <strong>{{ sh.samvatsara }}</strong>
+          </div>
+          <div>
+            <div class="small-muted">{{ t('chandramaana_month_amavasya_label') }}</div>
+            <strong>{{ sh.chandramaana_month }}</strong>
+          </div>
+          <div>
+            <div class="small-muted">{{ t('col_date') }} / {{ t('weekday_label') }}</div>
+            <strong><span class="date-mono">{{ sh.date_str }}</span> ({{ sh.weekday }})</strong>
+          </div>
+          <div>
+            <div class="small-muted">{{ t('moonrise_label') }}</div>
+            <strong class="date-mono">{{ sh.moonrise_ist }}</strong>
+          </div>
+          {% if sh.next_date_str %}
+            <div style="grid-column: 1 / -1; border-top: 1px solid var(--border); padding-top: 6px;">
+              <span class="small-muted">{{ t('next_sankashta_label') }}:</span>
+              <strong><span class="date-mono">{{ sh.next_date_str }}</span></strong>
+              ({{ sh.next_chandramaana_month }}) |
+              {{ t('weekday_label') }}: <strong>{{ sh.next_weekday }}</strong> |
+              {{ t('moonrise_label') }}: <strong class="date-mono">{{ sh.next_moonrise_ist }}</strong>
+            </div>
+          {% endif %}
+        </div>
+      {% endif %}
+      <div class="small-muted">{{ t('total_scheduled_label') }}: <strong id="report-total-count">{{ report.total_count }}</strong><span class="no-print"> | {{ t('doubt_badge') }}: <strong id="report-needs-decision-count">{{ report.needs_decision_count }}</strong> | {{ t('resolved_badge') }}: <strong id="report-resolved-count">{{ report.resolved_count }}</strong></span></div>
     </div>
   </div>
+
+  <div id="reports-live-status" class="alert alert-success hidden no-print"></div>
 
   {% if not admin and report.needs_decision_count > 0 %}
     <div class="alert alert-warning no-print">
@@ -110,52 +157,126 @@
     </div>
   {% endif %}
 
+  {% set variant = report.report_variant | default('standard') %}
+  {% set show_admin_decision_col = (variant == 'standard') or (variant == 'masika') or (admin and (report.needs_decision_count > 0 or report.resolved_count > 0)) %}
   {% if report.rows %}
     <div class="table-wrap">
-      <table>
+      <table id="reports-table" data-resolved-label="{{ t('resolved_badge') }}" data-doubt-label="{{ t('doubt_badge') }}">
         <thead>
           <tr>
-            <th>{{ t('pooja_date_col') }}</th>
-            <th>{{ t('devotee_name') }}</th>
-            <th>{{ t('pooja_name') }}</th>
-            <th>Rule &amp; Panchanga Calculation</th>
-            <th>Status / Admin Decision</th>
+            {% if variant == 'seva_end_my' %}
+              <th>{{ t('col_krama_sankhye') }}</th>
+              <th>{{ t('col_name') }}</th>
+              <th>{{ t('gotra') }}</th>
+              <th>{{ t('nakshatra') }}</th>
+              <th>{{ t('col_receipt_number') }}</th>
+              <th>{{ t('col_seva_end') }}</th>
+              {% if show_admin_decision_col %}
+                <th class="no-print">Date / Admin Decision</th>
+              {% endif %}
+            {% elif variant == 'shashvata' %}
+              <th>{{ t('col_krama_sankhye') }}</th>
+              <th>{{ t('col_name') }}</th>
+              <th>{{ t('gotra') }}</th>
+              <th>{{ t('nakshatra') }}</th>
+              <th>{{ t('col_date') }}</th>
+              <th>{{ t('col_sankalpa_notes') }}</th>
+              {% if show_admin_decision_col %}
+                <th class="no-print">Status / Admin Decision</th>
+              {% endif %}
+            {% else %}
+              <th>{{ t('col_krama_sankhye') }}</th>
+              <th>{{ t('pooja_date_col') }}</th>
+              <th>{{ t('devotee_name') }}</th>
+              <th>{{ t('pooja_name') }}</th>
+              <th>Rule &amp; Panchanga Calculation</th>
+              <th>Status / Admin Decision</th>
+            {% endif %}
           </tr>
         </thead>
         <tbody>
           {% for r in report.rows %}
-            <tr class="{% if r.needs_decision %}row-doubt{% endif %}">
-              <td class="date-mono">
-                {{ r.final_date }}
-                {% if r.is_resolved and r.computed_date != r.final_date %}
-                  <div class="small-muted">Computed: {{ r.computed_date }}</div>
+            {% set is_custom_selected = r.is_resolved and r.final_date not in (r.options | map(attribute='date_str') | list) and r.final_date != r.computed_date %}
+            <tr
+              id="report-row-{{ r.devotee_id }}-{{ r.occurrence_key }}"
+              class="{% if r.needs_decision %}row-doubt{% endif %}"
+              data-devotee-id="{{ r.devotee_id }}"
+              data-occurrence-key="{{ r.occurrence_key }}"
+              data-computed-date="{{ r.computed_date }}"
+              data-has-doubt="{{ 'true' if r.has_doubt else 'false' }}"
+              data-pending="{{ 'true' if r.needs_decision else 'false' }}"
+              data-resolved="{{ 'true' if r.is_resolved else 'false' }}"
+            >
+              <td>{{ loop.index }}</td>
+              {% if variant == 'seva_end_my' %}
+                <td>
+                  <strong>{{ r.devotee_name }}</strong>
+                  {% if admin %}<a href="/devotees/{{ r.devotee_id }}/edit" class="small-muted no-print" style="margin-left: 6px;">[Edit]</a>{% endif %}
+                </td>
+                <td>{{ r.gotra or '-' }}</td>
+                <td>{{ r.janma_nakshatra or '-' }}</td>
+                <td><strong>{{ r.receipt_number or '-' }}</strong></td>
+                <td>{{ r.seva_end_month_year or t('ongoing_label') }}</td>
+              {% elif variant == 'shashvata' %}
+                <td>
+                  <strong>{{ r.devotee_name }}</strong>
+                  {% if admin %}<a href="/devotees/{{ r.devotee_id }}/edit" class="small-muted no-print" style="margin-left: 6px;">[Edit]</a>{% endif %}
+                </td>
+                <td>{{ r.gotra or '-' }}</td>
+                <td>{{ r.janma_nakshatra or '-' }}</td>
+                <td class="date-mono js-report-date-cell">
+                  {{ r.final_date }}
+                  {% if r.is_resolved and r.computed_date != r.final_date %}
+                    <div class="small-muted">Computed: {{ r.computed_date }}</div>
+                  {% endif %}
+                </td>
+                <td>{{ r.sankalpa_notes or '-' }}</td>
+              {% else %}
+                <td class="date-mono js-report-date-cell">
+                  {{ r.final_date }}
+                  {% if r.is_resolved and r.computed_date != r.final_date %}
+                    <div class="small-muted">Computed: {{ r.computed_date }}</div>
+                  {% endif %}
+                </td>
+                <td>
+                  <strong>{{ r.devotee_name }}</strong>
+                  {% if admin %}<a href="/devotees/{{ r.devotee_id }}/edit" class="small-muted no-print" style="margin-left: 6px;">[Edit]</a>{% endif %}
+                  {% if r.gotra %}<div class="small-muted">Gotra: {{ r.gotra }}</div>{% endif %}
+                  {% if r.janma_nakshatra %}<div class="small-muted">Star: {{ r.janma_nakshatra }}</div>{% endif %}
+                  {% if r.phone %}<div class="small-muted">{{ r.phone }}</div>{% endif %}
+                </td>
+                <td>
+                  {{ r.pooja_name }}
+                  {% if r.receipt_number %}
+                    <div class="small-muted">Receipt: <strong>{{ r.receipt_number }}</strong>{% if r.seva_end_date %} (Ends {{ r.seva_end_month_year if variant == 'masika' else r.seva_end_date }}){% endif %}</div>
+                  {% endif %}
+                  {% if r.sankalpa_notes %}<div class="small-muted">{{ r.sankalpa_notes }}</div>{% endif %}
+                </td>
+                <td>
+                  <strong>{{ r.rule_summary }}</strong>
+                  <div class="small-muted">{{ r.panchanga_details }}</div>
+                </td>
+              {% endif %}
+
+              {% if show_admin_decision_col %}
+              <td class="js-report-decision-cell{% if variant in ('seva_end_my', 'shashvata') %} no-print{% endif %}">
+                {% if variant == 'seva_end_my' %}
+                  <div class="date-mono js-report-date-cell" style="margin-bottom: 4px;">
+                    {{ r.final_date }}
+                    {% if r.is_resolved and r.computed_date != r.final_date %}
+                      <div class="small-muted">Computed: {{ r.computed_date }}</div>
+                    {% endif %}
+                  </div>
                 {% endif %}
-              </td>
-              <td>
-                <strong>{{ r.devotee_name }}</strong>
-                {% if admin %}<a href="/devotees/{{ r.devotee_id }}/edit" class="small-muted no-print" style="margin-left: 6px;">[Edit]</a>{% endif %}
-                {% if r.gotra %}<div class="small-muted">Gotra: {{ r.gotra }}</div>{% endif %}
-                {% if r.janma_nakshatra %}<div class="small-muted">Star: {{ r.janma_nakshatra }}</div>{% endif %}
-                {% if r.phone %}<div class="small-muted">{{ r.phone }}</div>{% endif %}
-              </td>
-              <td>
-                {{ r.pooja_name }}
-                <div class="small-muted">Lang: {{ r.preferred_language }}</div>
-                {% if r.receipt_number %}<div class="small-muted">Receipt: <strong>{{ r.receipt_number }}</strong>{% if r.seva_end_date %} (Ends {{ r.seva_end_date }}){% endif %}</div>{% endif %}
-                {% if r.sankalpa_notes %}<div class="small-muted">{{ r.sankalpa_notes }}</div>{% endif %}
-              </td>
-              <td>
-                <strong>{{ r.rule_summary }}</strong>
-                <div class="small-muted">{{ r.panchanga_details }}</div>
-              </td>
-              <td>
                 {% if r.is_resolved %}
-                  <span class="badge badge-success">{{ t('resolved_badge') }}</span>
-                  <div class="small-muted">By {{ r.resolved_by }} {% if r.resolution_note %}— {{ r.resolution_note }}{% endif %}</div>
+                  <span class="badge badge-success js-status-badge">{{ t('resolved_badge') }}</span>
+                  <div class="small-muted js-resolved-meta">By {{ r.resolved_by }}{% if r.resolution_note %} — {{ r.resolution_note }}{% endif %}</div>
                 {% elif r.needs_decision %}
-                  <span class="badge badge-warning">{{ t('doubt_badge') }}</span>
+                  <span class="badge badge-warning js-status-badge">{{ t('doubt_badge') }}</span>
+                  <div class="small-muted js-resolved-meta hidden"></div>
                 {% else %}
-                  <span class="badge badge-success">Confirmed</span>
+                  <span class="badge badge-success js-status-badge">Confirmed</span>
+                  <div class="small-muted js-resolved-meta hidden"></div>
                 {% endif %}
 
                 {% if r.doubt_reason %}
@@ -165,15 +286,20 @@
                 {% endif %}
 
                 {% if admin and (r.has_doubt or r.is_resolved) %}
-                  <div class="doubt-box no-print">
-                    <form method="post" action="/reports/resolve" style="display: flex; flex-direction: column; gap: 6px;">
+                  <div class="no-print js-confirmed-edit-bar{% if not r.is_resolved %} hidden{% endif %}" style="margin-top: 6px;">
+                    <button type="button" class="btn btn-sm btn-secondary js-edit-decision">Edit Decision</button>
+                  </div>
+                  <div class="doubt-box no-print js-decision-editor{% if r.is_resolved %} hidden{% endif %}">
+                    <form method="post" action="/reports/resolve" class="js-resolve-form" style="display: flex; flex-direction: column; gap: 6px;">
                       <input type="hidden" name="devotee_id" value="{{ r.devotee_id }}" />
                       <input type="hidden" name="year" value="{{ selected_year }}" />
                       <input type="hidden" name="month" value="{{ selected_month }}" />
                       <input type="hidden" name="occurrence_key" value="{{ r.occurrence_key }}" />
+                      <input type="hidden" name="calendar_type" value="{{ selected_cal_type }}" />
+                      <input type="hidden" name="pooja_category" value="{{ selected_pooja_category }}" />
 
                       <label class="small-muted">{{ t('choose_date') }}:</label>
-                      <select name="selected_date" onchange="toggleCustomDateInput(this, 'custom_{{ r.devotee_id }}_{{ r.occurrence_key }}')">
+                      <select name="selected_date" data-custom-id="custom_{{ r.devotee_id }}_{{ r.occurrence_key }}" onchange="toggleCustomDateInput(this, 'custom_{{ r.devotee_id }}_{{ r.occurrence_key }}')">
                         {% for opt in r.options %}
                           <option value="{{ opt.date_str }}" {% if r.final_date == opt.date_str %}selected{% endif %}>{{ opt.label }} — {{ opt.details[:65] }}</option>
                         {% endfor %}
@@ -181,22 +307,29 @@
                           <option value="{{ r.computed_date }}" {% if r.final_date == r.computed_date %}selected{% endif %}>{{ r.computed_date }} (Computed)</option>
                         {% endif %}
                         <option value="SKIP">Skip this month</option>
-                        <option value="CUSTOM" {% if r.is_resolved and r.final_date not in (r.options | map(attribute='date_str') | list) and r.final_date != r.computed_date %}selected{% endif %}>Pick Custom Date (yyyy-MM-dd)...</option>
+                        <option value="CUSTOM" {% if is_custom_selected %}selected{% endif %}>Pick Custom Date (yyyy-MM-dd)...</option>
                       </select>
 
-                      <input type="date" id="custom_{{ r.devotee_id }}_{{ r.occurrence_key }}" name="custom_date" class="hidden" value="{{ r.final_date }}" />
+                      <input type="date" id="custom_{{ r.devotee_id }}_{{ r.occurrence_key }}" name="custom_date" class="{% if not is_custom_selected %}hidden{% endif %}" value="{{ r.final_date if r.final_date != 'SKIP' else r.computed_date }}" />
                       <input type="text" name="note" value="{{ r.resolution_note }}" placeholder="Admin reason / Panchanga note (optional)" />
 
-                      <div style="display: flex; gap: 6px;">
+                      <label class="small-muted js-same-day-wrap{% if not (r.needs_decision and r.pending_same_day_count > 1) %} hidden{% endif %}" style="display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--primary);">
+                        <input type="checkbox" name="apply_same_day" value="true" {% if r.needs_decision and r.pending_same_day_count > 1 %}checked{% endif %} />
+                        <span class="js-same-day-label">Confirm all {{ r.pending_same_day_count }} pending entries on {{ r.computed_date }} together</span>
+                      </label>
+
+                      <div class="small-muted js-resolve-error hidden" style="color: var(--danger);"></div>
+
+                      <div style="display: flex; gap: 6px; flex-wrap: wrap;">
                         <button type="submit" name="action" value="save" class="btn btn-sm btn-primary">{{ t('confirm_date') }}</button>
-                        {% if r.is_resolved %}
-                          <button type="submit" name="action" value="clear" class="btn btn-sm btn-secondary">{{ t('clear_override') }}</button>
-                        {% endif %}
+                        <button type="submit" name="action" value="clear" class="btn btn-sm btn-secondary js-clear-override-btn{% if not r.is_resolved %} hidden{% endif %}">{{ t('clear_override') }}</button>
+                        <button type="button" class="btn btn-sm btn-secondary js-cancel-edit-btn{% if not r.is_resolved %} hidden{% endif %}">Cancel</button>
                       </div>
                     </form>
                   </div>
                 {% endif %}
               </td>
+              {% endif %}
             </tr>
           {% endfor %}
         </tbody>

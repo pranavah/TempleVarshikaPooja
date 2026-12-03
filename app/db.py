@@ -36,7 +36,7 @@ def _json_object_hook(dct: dict[str, Any]) -> Any:
 class DatabaseManager:
     """Manages MongoDB connection and collections, with optional persistent mongomock fallback."""
 
-    COLLECTIONS = ("devotees", "date_overrides", "settings", "admins")
+    COLLECTIONS = ("devotees", "date_overrides", "observance_overrides", "settings", "admins")
 
     def __init__(self, cfg: AppConfig, force_mock: bool = False) -> None:
         self.cfg = cfg
@@ -109,6 +109,15 @@ class DatabaseManager:
         self.db["date_overrides"].create_index(
             [
                 ("devotee_id", ASCENDING),
+                ("year", ASCENDING),
+                ("month", ASCENDING),
+                ("occurrence_key", ASCENDING),
+            ],
+            unique=True,
+        )
+        self.db["observance_overrides"].create_index(
+            [
+                ("observance_type", ASCENDING),
                 ("year", ASCENDING),
                 ("month", ASCENDING),
                 ("occurrence_key", ASCENDING),
@@ -314,6 +323,7 @@ class DatabaseManager:
         search: str = "",
         active_only: bool = False,
         calendar_type: str = "",
+        pooja_category: str = "",
         sort_by_created: bool = True,
     ) -> list[dict[str, Any]]:
         query: dict[str, Any] = {}
@@ -321,9 +331,11 @@ class DatabaseManager:
             query["active"] = True
         if calendar_type:
             query["schedule.calendar_type"] = calendar_type
+        if pooja_category:
+            query["pooja_category"] = pooja_category
         cursor = self.db["devotees"].find(query)
         if sort_by_created:
-            cursor = cursor.sort("created_at", -1)
+            cursor = cursor.sort([("created_at", -1), ("_id", -1)])
         q_lower = search.strip().lower()
         results: list[dict[str, Any]] = []
         for d in cursor:
@@ -373,6 +385,39 @@ class DatabaseManager:
         )
         self.persist()
 
+    def set_date_overrides_bulk(
+        self,
+        items: list[tuple[str, str]],
+        year: int,
+        month: int,
+        selected_date: str,
+        resolved_by: str,
+        note: str = "",
+    ) -> int:
+        if not items:
+            return 0
+        now = datetime.now(timezone.utc)
+        for devotee_id, occurrence_key in items:
+            self.db["date_overrides"].update_one(
+                {
+                    "devotee_id": devotee_id,
+                    "year": year,
+                    "month": month,
+                    "occurrence_key": occurrence_key,
+                },
+                {
+                    "$set": {
+                        "selected_date": selected_date,
+                        "resolved_by": resolved_by,
+                        "note": note,
+                        "updated_at": now,
+                    }
+                },
+                upsert=True,
+            )
+        self.persist()
+        return len(items)
+
     def clear_date_override(
         self, devotee_id: str, year: int, month: int, occurrence_key: str
     ) -> None:
@@ -383,3 +428,167 @@ class DatabaseManager:
             "occurrence_key": occurrence_key,
         })
         self.persist()
+
+    # --- Annual / Monthly Calendar-Level Observance Confirmations ---
+    def list_observance_overrides(
+        self,
+        year: int | None = None,
+        observance_type: str = "",
+    ) -> list[dict[str, Any]]:
+        query: dict[str, Any] = {}
+        if year is not None:
+            query["year"] = int(year)
+        if observance_type:
+            query["observance_type"] = observance_type
+        return list(self.db["observance_overrides"].find(query))
+
+    def get_observance_overrides_by_computed(
+        self,
+        year: int | None = None,
+    ) -> dict[tuple[str, str], dict[str, Any]]:
+        """Map (observance_type, computed_date) -> confirmed observance override doc."""
+        docs = self.list_observance_overrides(year=year)
+        mapping: dict[tuple[str, str], dict[str, Any]] = {}
+        for d in docs:
+            obs_type = str(d.get("observance_type") or "")
+            comp_date = str(d.get("computed_date") or "")
+            if obs_type and comp_date:
+                mapping[(obs_type, comp_date)] = d
+        return mapping
+
+    def set_observance_override(
+        self,
+        observance_type: str,
+        year: int,
+        month: int,
+        occurrence_key: str,
+        computed_date: str,
+        confirmed_date: str,
+        confirmed_by: str,
+        note: str = "",
+        published_date: str = "",
+    ) -> None:
+        self.db["observance_overrides"].update_one(
+            {
+                "observance_type": observance_type,
+                "year": int(year),
+                "month": int(month),
+                "occurrence_key": str(occurrence_key),
+            },
+            {
+                "$set": {
+                    "observance_type": observance_type,
+                    "year": int(year),
+                    "month": int(month),
+                    "occurrence_key": str(occurrence_key),
+                    "computed_date": computed_date,
+                    "confirmed_date": confirmed_date,
+                    "published_date": published_date,
+                    "confirmed_by": confirmed_by,
+                    "note": note,
+                    "updated_at": datetime.now(timezone.utc),
+                }
+            },
+            upsert=True,
+        )
+        self.persist()
+
+    def set_observance_overrides_bulk(
+        self,
+        items: list[dict[str, Any]],
+        confirmed_by: str,
+    ) -> int:
+        if not items:
+            return 0
+        now = datetime.now(timezone.utc)
+        for item in items:
+            self.db["observance_overrides"].update_one(
+                {
+                    "observance_type": str(item["observance_type"]),
+                    "year": int(item["year"]),
+                    "month": int(item["month"]),
+                    "occurrence_key": str(item["occurrence_key"]),
+                },
+                {
+                    "$set": {
+                        "observance_type": str(item["observance_type"]),
+                        "year": int(item["year"]),
+                        "month": int(item["month"]),
+                        "occurrence_key": str(item["occurrence_key"]),
+                        "computed_date": str(item["computed_date"]),
+                        "confirmed_date": str(item["confirmed_date"]),
+                        "published_date": str(item.get("published_date", "")),
+                        "confirmed_by": confirmed_by,
+                        "note": str(item.get("note", "")),
+                        "updated_at": now,
+                    }
+                },
+                upsert=True,
+            )
+        self.persist()
+        return len(items)
+
+    def clear_observance_override(
+        self,
+        observance_type: str,
+        year: int,
+        month: int,
+        occurrence_key: str,
+    ) -> None:
+        self.db["observance_overrides"].delete_one({
+            "observance_type": observance_type,
+            "year": int(year),
+            "month": int(month),
+            "occurrence_key": str(occurrence_key),
+        })
+        self.persist()
+
+    # --- Backup & Restore ---
+    def export_backup_json(self) -> str:
+        """Serialize all database collections and settings into an Extended-JSON snapshot string."""
+        with self._lock:
+            collections = {col: list(self.db[col].find({})) for col in self.COLLECTIONS}
+        payload = {
+            "format": "tvp_db_snapshot_v1",
+            "exported_at": datetime.now(timezone.utc),
+            "collections": collections,
+        }
+        return json.dumps(payload, ensure_ascii=False, indent=2, default=_json_default)
+
+    def restore_backup_json(self, snapshot_json: str) -> dict[str, int]:
+        """Validate and restore collections and settings from a serialized backup snapshot."""
+        try:
+            data = json.loads(snapshot_json, object_hook=_json_object_hook)
+        except Exception as exc:
+            raise ValueError(f"Decrypted backup is not valid JSON: {exc}") from exc
+
+        if not isinstance(data, dict) or not isinstance(data.get("collections"), dict):
+            raise ValueError("Backup snapshot is missing valid 'collections' structure.")
+
+        collections: dict[str, Any] = data["collections"]
+        validated: dict[str, list[dict[str, Any]]] = {}
+        for col in self.COLLECTIONS:
+            raw_docs = collections.get(col, [])
+            if raw_docs is None:
+                raw_docs = []
+            if not isinstance(raw_docs, list) or not all(isinstance(d, dict) for d in raw_docs):
+                raise ValueError(f"Invalid collection list for '{col}' in backup.")
+            validated[col] = raw_docs
+
+        counts: dict[str, int] = {}
+        with self._lock:
+            for col in self.COLLECTIONS:
+                docs = validated[col]
+                # Never wipe all admin accounts if the backup has an empty admins list
+                if col == "admins" and not docs:
+                    counts[col] = self.db["admins"].count_documents({})
+                    continue
+                self.db[col].delete_many({})
+                if docs:
+                    self.db[col].insert_many(docs)
+                counts[col] = len(docs)
+            self._settings_cache = None
+
+        self._seed_defaults()
+        self.persist()
+        return counts

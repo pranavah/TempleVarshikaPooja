@@ -23,10 +23,12 @@ from app.i18n import (
     label_lunar_month,
     label_nakshatra,
     label_paksha,
+    label_samvatsara,
     label_solar_month,
     label_tithi,
     label_weekday,
     label_yoga,
+    t,
 )
 
 AYANAMSA_MAP = {
@@ -114,6 +116,9 @@ class ComputedOccurrence:
     panchanga_details: str = ""
     rule_summary: str = ""
     is_skipped: bool = False
+    override_computed_date: str = ""
+    confirmed_by_admin: str = ""
+    confirmed_note: str = ""
 
 
 def _set_ayanamsa(ayanamsa: str) -> None:
@@ -601,7 +606,11 @@ def _target_months_for_scope(rule: dict[str, Any], scope: str) -> set[int]:
     return set()
 
 
-def summarize_rule(rule: dict[str, Any], lang: str = "en") -> str:
+def summarize_rule(
+    rule: dict[str, Any],
+    lang: str = "en",
+    custom_festivals: list[dict[str, Any]] | None = None,
+) -> str:
     """Human-readable summary of a devotee's pooja schedule rule."""
     cal = rule.get("calendar_type", "gregorian_date")
     freq = rule.get("frequency", "yearly")
@@ -710,7 +719,11 @@ def summarize_rule(rule: dict[str, Any], lang: str = "en") -> str:
     if cal == "festival":
         from app.festivals import get_festival_label
 
-        return f"Festival Day: {get_festival_label(str(rule.get('festival_key') or ''))}"
+        f_key = str(rule.get("festival_key") or "")
+        lbl = get_festival_label(f_key, custom_festivals=custom_festivals)
+        if lbl == f_key and rule.get("festival_label"):
+            lbl = str(rule["festival_label"])
+        return f"Festival Day: {lbl}"
 
     return f"{cal} ({freq})"
 
@@ -777,6 +790,27 @@ def _build_option(day: DayPanchanga, loc: TempleLocation, lang: str, extra: str 
     if extra:
         details = f"{extra} | {details}"
     return DateOption(date_str=d_str, label=f"{d_str} ({wd})", details=details)
+
+
+def _expand_doubt_option_indices(
+    option_indices: list[int],
+    primary_idx: int,
+    total_len: int,
+    *,
+    is_kshaya: bool = False,
+    preserve_primary_first: bool = False,
+) -> list[int]:
+    """Ensure non-Kshaya doubt options include both previous and next days."""
+    indices = list(option_indices)
+    if not is_kshaya:
+        for adj in (primary_idx - 1, primary_idx, primary_idx + 1):
+            if 0 <= adj < total_len and adj not in indices:
+                indices.append(adj)
+    indices = sorted({i for i in indices if 0 <= i < total_len})
+    if preserve_primary_first and primary_idx in indices:
+        indices.remove(primary_idx)
+        indices.insert(0, primary_idx)
+    return indices
 
 
 def _resolve_sunrise_element_clusters(
@@ -930,9 +964,18 @@ def _resolve_sunrise_element_clusters(
         first = clusters[0]
         combined_option_indices: list[int] = []
         for c in clusters:
-            for oi in c["option_indices"]:
+            expanded = _expand_doubt_option_indices(
+                c["option_indices"],
+                c["primary_idx"],
+                len(all_days),
+                is_kshaya=bool(c.get("kshaya")),
+            )
+            for oi in expanded:
                 if oi not in combined_option_indices:
                     combined_option_indices.append(oi)
+        if first["primary_idx"] in combined_option_indices:
+            combined_option_indices.remove(first["primary_idx"])
+        combined_option_indices.insert(0, first["primary_idx"])
         reasons = list(first["reasons"])
         second_date = all_days[clusters[1]["primary_idx"]].gregorian_date.strftime("%Y-%m-%d")
         reasons.insert(
@@ -958,7 +1001,17 @@ def _resolve_sunrise_element_clusters(
     for k, c in enumerate(clusters, start=1):
         p_day = all_days[c["primary_idx"]]
         has_doubt = len(c["reasons"]) > 0 or len(c["option_indices"]) > 1
-        opts = [_build_option(all_days[oi], loc, lang) for oi in c["option_indices"]] if has_doubt else []
+        opt_indices = (
+            _expand_doubt_option_indices(
+                c["option_indices"],
+                c["primary_idx"],
+                len(all_days),
+                is_kshaya=bool(c.get("kshaya")),
+            )
+            if has_doubt
+            else []
+        )
+        opts = [_build_option(all_days[oi], loc, lang) for oi in opt_indices] if has_doubt else []
         occurrences.append(
             ComputedOccurrence(
                 occurrence_key=str(k),
@@ -1033,7 +1086,7 @@ def _resolve_sankashta_chaturthi(
                     if (idx + 1) not in opt_indices:
                         opt_indices.append(idx + 1)
 
-            clusters.append({"primary_idx": idx, "option_indices": opt_indices, "reasons": reasons})
+            clusters.append({"primary_idx": idx, "option_indices": opt_indices, "reasons": reasons, "kshaya": False})
 
         elif mr_val == 18 and idx + 1 < len(all_days):
             nd = all_days[idx + 1]
@@ -1047,6 +1100,7 @@ def _resolve_sankashta_chaturthi(
                     "reasons": [
                         f"Kshaya at moonrise (Krishna Chaturthi active {_fmt_jd_time(t_s, loc.timezone)} to {_fmt_jd_time(t_e, loc.timezone)})"
                     ],
+                    "kshaya": True,
                 })
 
     if not clusters:
@@ -1057,9 +1111,18 @@ def _resolve_sankashta_chaturthi(
         first = clusters[0]
         combined_opts: list[int] = []
         for c in clusters:
-            for oi in c["option_indices"]:
+            expanded = _expand_doubt_option_indices(
+                c["option_indices"],
+                c["primary_idx"],
+                len(all_days),
+                is_kshaya=bool(c.get("kshaya")),
+            )
+            for oi in expanded:
                 if oi not in combined_opts:
                     combined_opts.append(oi)
+        if first["primary_idx"] in combined_opts:
+            combined_opts.remove(first["primary_idx"])
+        combined_opts.insert(0, first["primary_idx"])
         reasons = list(first["reasons"])
         second_date = all_days[clusters[1]["primary_idx"]].gregorian_date.strftime("%Y-%m-%d")
         reasons.insert(0, f"Occurs {len(clusters)} times; 1st selected, also on {second_date}")
@@ -1088,6 +1151,16 @@ def _resolve_sankashta_chaturthi(
     for k, c in enumerate(clusters, start=1):
         p_day = all_days[c["primary_idx"]]
         has_doubt = len(c["reasons"]) > 0 or len(c["option_indices"]) > 1
+        opt_indices = (
+            _expand_doubt_option_indices(
+                c["option_indices"],
+                c["primary_idx"],
+                len(all_days),
+                is_kshaya=bool(c.get("kshaya")),
+            )
+            if has_doubt
+            else []
+        )
         opts = (
             [
                 _build_option(
@@ -1096,7 +1169,7 @@ def _resolve_sankashta_chaturthi(
                     lang,
                     extra=f"Moonrise {all_days[oi].moonrise_ist or 'N/A'}",
                 )
-                for oi in c["option_indices"]
+                for oi in opt_indices
             ]
             if has_doubt
             else []
@@ -1190,6 +1263,7 @@ def _resolve_purnima_satyanarayana(
                 "primary_idx": primary_idx,
                 "option_indices": group,
                 "reasons": reasons,
+                "kshaya": False,
             })
         elif day.tithi_30 == 14 and idx + 1 < len(all_days) and all_days[idx + 1].tithi_30 == 16:
             # Rare Kshaya Purnima
@@ -1201,12 +1275,23 @@ def _resolve_purnima_satyanarayana(
                 "reasons": [
                     f"Kshaya Purnima ({_fmt_jd_time(t_s, loc.timezone)} to {_fmt_jd_time(t_e, loc.timezone)})"
                 ],
+                "kshaya": True,
             })
 
     occurrences: list[ComputedOccurrence] = []
     for k, c in enumerate(clusters, start=1):
         p_day = all_days[c["primary_idx"]]
         has_doubt = len(c["reasons"]) > 0 or len(c["option_indices"]) > 1
+        opt_indices = (
+            _expand_doubt_option_indices(
+                c["option_indices"],
+                c["primary_idx"],
+                len(all_days),
+                is_kshaya=bool(c.get("kshaya")),
+            )
+            if has_doubt
+            else []
+        )
         opts = (
             [
                 _build_option(
@@ -1215,7 +1300,7 @@ def _resolve_purnima_satyanarayana(
                     lang,
                     extra=f"Sunset {all_days[oi].sunset_ist} ({label_tithi(all_days[oi].sunset_paksha, all_days[oi].sunset_tithi_15, lang)})",
                 )
-                for oi in c["option_indices"]
+                for oi in opt_indices
             ]
             if has_doubt
             else []
@@ -1351,6 +1436,16 @@ def _resolve_pradosha_pooja(
     for k, c in enumerate(clusters, start=1):
         p_day = all_days[c["primary_idx"]]
         has_doubt = len(c["reasons"]) > 0 or len(c["option_indices"]) > 1
+        opt_indices = (
+            _expand_doubt_option_indices(
+                c["option_indices"],
+                c["primary_idx"],
+                len(all_days),
+                is_kshaya=False,
+            )
+            if has_doubt
+            else []
+        )
         opts = (
             [
                 _build_option(
@@ -1359,7 +1454,7 @@ def _resolve_pradosha_pooja(
                     lang,
                     extra=f"Sunset {all_days[oi].sunset_ist} ({label_paksha(all_days[oi].sunset_paksha, lang)} {label_tithi(all_days[oi].sunset_paksha, all_days[oi].sunset_tithi_15, lang)})",
                 )
-                for oi in c["option_indices"]
+                for oi in opt_indices
             ]
             if has_doubt
             else []
@@ -1382,7 +1477,11 @@ def _resolve_pradosha_pooja(
 
 
 def get_month_temple_festivals(
-    year: int, month: int, loc: TempleLocation, lang: str = "en"
+    year: int,
+    month: int,
+    loc: TempleLocation,
+    lang: str = "en",
+    observance_overrides: dict[tuple[str, str], dict[str, Any]] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
     """Return Pradosha, Satyanarayana Purnima, and Sankashta Hara Chaturthi dates for (year, month)."""
     all_days, _ = get_month_days(year, month, loc)
@@ -1394,6 +1493,7 @@ def get_month_temple_festivals(
         month,
         loc,
         lang=lang,
+        observance_overrides=observance_overrides,
     )
     purnima_occs = resolve_rule_for_month(
         {"calendar_type": "satyanarayana_purnima", "frequency": "monthly"},
@@ -1401,6 +1501,7 @@ def get_month_temple_festivals(
         month,
         loc,
         lang=lang,
+        observance_overrides=observance_overrides,
     )
     sankashta_occs = resolve_rule_for_month(
         {"calendar_type": "sankashta_chaturthi", "frequency": "monthly", "month_scope": "all"},
@@ -1408,6 +1509,7 @@ def get_month_temple_festivals(
         month,
         loc,
         lang=lang,
+        observance_overrides=observance_overrides,
     )
 
     pradoshas = []
@@ -1422,6 +1524,7 @@ def get_month_temple_festivals(
             "lunar_month": label_lunar_month(d.sunset_lunar_month, lang) if d else "",
             "has_doubt": occ.has_doubt,
             "doubt_reason": occ.doubt_reason,
+            "confirmed_by_admin": bool(occ.override_computed_date),
         })
 
     purnimas = []
@@ -1434,6 +1537,7 @@ def get_month_temple_festivals(
             "sunset_ist": d.sunset_ist if d else "",
             "has_doubt": occ.has_doubt,
             "doubt_reason": occ.doubt_reason,
+            "confirmed_by_admin": bool(occ.override_computed_date),
         })
 
     sankashtas = []
@@ -1458,6 +1562,7 @@ def get_month_temple_festivals(
             "moonrise_ist": s_moonrise,
             "has_doubt": occ.has_doubt,
             "doubt_reason": occ.doubt_reason,
+            "confirmed_by_admin": bool(occ.override_computed_date),
         })
 
     return {
@@ -1635,14 +1740,162 @@ def _resolve_nth_weekday(
     return []
 
 
+_CONFIRMABLE_OBSERVANCE_TYPES = (
+    "sankashta_chaturthi",
+    "satyanarayana_purnima",
+    "pradosha_pooja",
+)
+
+
+def _apply_observance_overrides(
+    raw_occs: list[ComputedOccurrence],
+    rule: dict[str, Any],
+    year: int,
+    month: int,
+    loc: TempleLocation,
+    lang: str,
+    observance_overrides: dict[tuple[str, str], dict[str, Any]],
+) -> list[ComputedOccurrence]:
+    cal_type = rule.get("calendar_type", "")
+    month_prefix = f"{year:04d}-{month:02d}-"
+    result: list[ComputedOccurrence] = []
+    seen_computed: set[str] = set()
+
+    for occ in raw_occs:
+        c_date = occ.date_str or ""
+        seen_computed.add(c_date)
+        ovr = observance_overrides.get((cal_type, c_date))
+        if ovr:
+            conf_date = str(ovr.get("confirmed_date") or c_date)
+            if not conf_date.startswith(month_prefix):
+                # Shifted across month boundary into an adjacent month; skip here
+                continue
+            conf_d_obj = None
+            try:
+                conf_dt = date.fromisoformat(conf_date)
+                _, conf_mdays = get_month_days(conf_dt.year, conf_dt.month, loc)
+                conf_d_obj = next((x for x in conf_mdays if x.gregorian_date == conf_dt), None)
+            except ValueError:
+                conf_d_obj = None
+            result.append(
+                ComputedOccurrence(
+                    occurrence_key=occ.occurrence_key,
+                    date_str=conf_date,
+                    has_doubt=False,
+                    doubt_reason="",
+                    options=occ.options,
+                    panchanga_details=format_day_panchanga(conf_d_obj, loc, lang) if conf_d_obj else occ.panchanga_details,
+                    rule_summary=occ.rule_summary,
+                    is_skipped=occ.is_skipped,
+                    override_computed_date=c_date,
+                    confirmed_by_admin=str(ovr.get("confirmed_by") or "admin"),
+                    confirmed_note=str(ovr.get("note") or "Confirmed per Published Panchanga"),
+                )
+            )
+        else:
+            result.append(occ)
+
+    # Check if an occurrence computed in an adjacent month was shifted into (year, month)
+    adj_months: set[tuple[int, int]] = set()
+    for (o_type, _c_date), ovr in observance_overrides.items():
+        if o_type != cal_type:
+            continue
+        conf_date = str(ovr.get("confirmed_date") or "")
+        if conf_date.startswith(month_prefix):
+            src_y = int(ovr.get("year", year))
+            src_m = int(ovr.get("month", month))
+            if (src_y, src_m) != (year, month):
+                adj_months.add((src_y, src_m))
+
+    for src_y, src_m in sorted(adj_months):
+        src_occs = _resolve_raw_rule_for_month(rule, src_y, src_m, loc, lang=lang)
+        for occ in src_occs:
+            c_date = occ.date_str or ""
+            if c_date in seen_computed:
+                continue
+            ovr = observance_overrides.get((cal_type, c_date))
+            if not ovr:
+                continue
+            conf_date = str(ovr.get("confirmed_date") or "")
+            if not conf_date.startswith(month_prefix):
+                continue
+            conf_d_obj = None
+            try:
+                conf_dt = date.fromisoformat(conf_date)
+                _, conf_mdays = get_month_days(conf_dt.year, conf_dt.month, loc)
+                conf_d_obj = next((x for x in conf_mdays if x.gregorian_date == conf_dt), None)
+            except ValueError:
+                conf_d_obj = None
+            result.append(
+                ComputedOccurrence(
+                    occurrence_key=str(len(result) + 1),
+                    date_str=conf_date,
+                    has_doubt=False,
+                    doubt_reason="",
+                    options=occ.options,
+                    panchanga_details=format_day_panchanga(conf_d_obj, loc, lang) if conf_d_obj else occ.panchanga_details,
+                    rule_summary=occ.rule_summary,
+                    is_skipped=occ.is_skipped,
+                    override_computed_date=c_date,
+                    confirmed_by_admin=str(ovr.get("confirmed_by") or "admin"),
+                    confirmed_note=str(ovr.get("note") or "Confirmed per Published Panchanga"),
+                )
+            )
+
+    result.sort(key=lambda o: o.date_str or "9999-99-99")
+    for idx, occ in enumerate(result, start=1):
+        occ.occurrence_key = str(idx)
+    return result
+
+
 def resolve_rule_for_month(
     rule: dict[str, Any],
     year: int,
     month: int,
     loc: TempleLocation,
     lang: str = "en",
+    custom_festivals: list[dict[str, Any]] | None = None,
+    disabled_festivals: list[str] | None = None,
+    observance_overrides: dict[tuple[str, str], dict[str, Any]] | None = None,
 ) -> list[ComputedOccurrence]:
     """Compute all Gregorian dates (yyyy-MM-dd) in (year, month) matching the devotee's pooja rule."""
+    raw_occs = _resolve_raw_rule_for_month(
+        rule,
+        year,
+        month,
+        loc,
+        lang=lang,
+        custom_festivals=custom_festivals,
+        disabled_festivals=disabled_festivals,
+    )
+    cal_type = rule.get("calendar_type", "gregorian_date")
+    if (
+        observance_overrides
+        and cal_type in _CONFIRMABLE_OBSERVANCE_TYPES
+        and not (cal_type == "pradosha_pooja" and rule.get("pradosha_mode") == "selected_dates")
+    ):
+        return _apply_observance_overrides(
+            raw_occs,
+            rule,
+            year,
+            month,
+            loc,
+            lang,
+            observance_overrides,
+        )
+    return raw_occs
+
+
+def _resolve_raw_rule_for_month(
+    rule: dict[str, Any],
+    year: int,
+    month: int,
+    loc: TempleLocation,
+    lang: str = "en",
+    custom_festivals: list[dict[str, Any]] | None = None,
+    disabled_festivals: list[str] | None = None,
+) -> list[ComputedOccurrence]:
+    """Raw astronomical computation for (year, month) before annual observance overrides."""
     cal_type = rule.get("calendar_type", "gregorian_date")
     freq = rule.get("frequency", "yearly")
 
@@ -1682,14 +1935,18 @@ def resolve_rule_for_month(
             ]
         # Overflow day (e.g. Feb 29 in non-leap year, or 30th in Feb)
         last_day = month_days[-1]
-        opts = [
-            _build_option(last_day, loc, lang, extra="Last day of month"),
-        ]
-        if month == 2 and target_day == 29:
-            # March 1 option
-            mar_1_candidates = [d for d in all_days if d.gregorian_date == date(year, 3, 1)]
-            if mar_1_candidates:
-                opts.append(_build_option(mar_1_candidates[0], loc, lang, extra="Next day (Mar 1)"))
+        last_idx = next(
+            (i for i, d in enumerate(all_days) if d.gregorian_date == last_day.gregorian_date),
+            None,
+        )
+        opts: list[DateOption] = []
+        if last_idx is not None and last_idx - 1 >= 0:
+            opts.append(_build_option(all_days[last_idx - 1], loc, lang, extra="Previous day"))
+        opts.append(_build_option(last_day, loc, lang, extra="Last day of month"))
+        if last_idx is not None and last_idx + 1 < len(all_days):
+            next_d = all_days[last_idx + 1]
+            next_lbl = next_d.gregorian_date.strftime("%b %d").replace(" 0", " ")
+            opts.append(_build_option(next_d, loc, lang, extra=f"Next day ({next_lbl})"))
         opts.append(DateOption(date_str="SKIP", label="Skip this month", details="No pooja in this month"))
         return [
             ComputedOccurrence(
@@ -1773,7 +2030,14 @@ def resolve_rule_for_month(
         from app.festivals import resolve_festival_dates_for_month
 
         f_key = str(rule.get("festival_key") or "").strip()
-        matched_dates = resolve_festival_dates_for_month(f_key, year, month, loc)
+        matched_dates = resolve_festival_dates_for_month(
+            f_key,
+            year,
+            month,
+            loc,
+            custom_festivals=custom_festivals,
+            disabled_festivals=disabled_festivals,
+        )
         day_map = {d.gregorian_date.strftime("%Y-%m-%d"): d for d in month_days}
         occurrences = []
         for k, d_str in enumerate(matched_dates, start=1):
@@ -1784,7 +2048,7 @@ def resolve_rule_for_month(
                     date_str=d_str,
                     has_doubt=False,
                     panchanga_details=format_day_panchanga(d_obj, loc, lang) if d_obj else "",
-                    rule_summary=summarize_rule(rule, lang),
+                    rule_summary=summarize_rule(rule, lang, custom_festivals=custom_festivals),
                 )
             )
         return occurrences
@@ -1928,6 +2192,16 @@ def get_day_details(d: date, loc: TempleLocation, lang: str = "en") -> dict[str,
         for m_start, m_end in _DURMUHURTHA_SLOTS[day.weekday]
     ]
 
+    # Ontikoppal Chandramaana Year, Samvatsara, Gata Kali, Gata Shalivaahana Shaka
+    # Before Ugadi (Jan..Apr while lunar month is Pushya/Magha/Phalguna >= 10),
+    # the Hindu year started in Gregorian year - 1.
+    hindu_year_start = (
+        d.year - 1 if (d.month <= 4 and day.lunar_month >= 10) else d.year
+    )
+    gata_shaka = hindu_year_start - 78
+    gata_kali = hindu_year_start + 3101
+    samvatsara = label_samvatsara((gata_shaka + 11) % 60, lang)
+
     return {
         "yogas": yogas,
         "karanas": karanas,
@@ -1937,4 +2211,312 @@ def get_day_details(d: date, loc: TempleLocation, lang: str = "en") -> dict[str,
         "brahmi_muhurta": brahmi_muhurta,
         "sumuhurtha": sumuhurtha,
         "durmuhurthas": durmuhurthas,
+        "samvatsara": samvatsara,
+        "gata_kali": gata_kali,
+        "gata_shalivaahana_shaka": gata_shaka,
+    }
+
+
+OBSERVANCE_DISPLAY_NAMES = {
+    "sankashta_chaturthi": "Sankashta Hara Chaturthi",
+    "satyanarayana_purnima": "Satyanarayana Pooja (Pournami)",
+    "pradosha_pooja": "Pradosha Pooja",
+}
+
+
+def _candidate_detail_text(obs_type: str, day_obj: DayPanchanga, lang: str) -> str:
+    if obs_type == "sankashta_chaturthi":
+        mr_t = (
+            label_tithi(day_obj.moonrise_paksha or day_obj.paksha, day_obj.moonrise_tithi_15, lang)
+            if day_obj.moonrise_tithi_15
+            else "-"
+        )
+        mr_pk = label_paksha(day_obj.moonrise_paksha or day_obj.paksha, lang)
+        mr_str = day_obj.moonrise_ist or "N/A"
+        end_t = (
+            _fmt_jd_time(day_obj.moonrise_tithi_end_jd, "Asia/Kolkata")
+            if day_obj.moonrise_tithi_end_jd
+            else ""
+        )
+        return f"Moonrise {mr_str} | {mr_pk} {mr_t}" + (f" (ends {end_t})" if end_t else "")
+    ss_t = label_tithi(day_obj.sunset_paksha, day_obj.sunset_tithi_15, lang)
+    ss_pk = label_paksha(day_obj.sunset_paksha, lang)
+    return f"Sunset {day_obj.sunset_ist} | {ss_pk} {ss_t}"
+
+
+def get_annual_observances_for_confirmation(
+    year: int,
+    loc: TempleLocation,
+    lang: str = "en",
+    observance_filter: str = "",
+) -> list[dict[str, Any]]:
+    """Compute all yearly Sankashta, Satyanarayana Purnima, and Pradosha dates with +/-1 day candidates."""
+    obs_types = (
+        [observance_filter]
+        if observance_filter in OBSERVANCE_DISPLAY_NAMES
+        else list(_CONFIRMABLE_OBSERVANCE_TYPES)
+    )
+    rules_map = {
+        "sankashta_chaturthi": {"calendar_type": "sankashta_chaturthi", "frequency": "monthly", "month_scope": "all"},
+        "satyanarayana_purnima": {"calendar_type": "satyanarayana_purnima", "frequency": "monthly"},
+        "pradosha_pooja": {"calendar_type": "pradosha_pooja", "frequency": "fortnightly", "pradosha_paksha": "both"},
+    }
+    rows: list[dict[str, Any]] = []
+    for month in range(1, 13):
+        all_days, _ = get_month_days(year, month, loc)
+        day_idx_map = {d.gregorian_date: idx for idx, d in enumerate(all_days)}
+        for obs_type in obs_types:
+            occs = _resolve_raw_rule_for_month(rules_map[obs_type], year, month, loc, lang=lang)
+            for occ in occs:
+                if not occ.date_str:
+                    continue
+                comp_dt = date.fromisoformat(occ.date_str)
+                idx = day_idx_map.get(comp_dt)
+                candidates: list[dict[str, str]] = []
+                if idx is not None:
+                    for tag, offset in (("Previous Day", -1), ("Calculated", 0), ("Next Day", 1)):
+                        ci = idx + offset
+                        if 0 <= ci < len(all_days):
+                            c_day = all_days[ci]
+                            ds = c_day.gregorian_date.strftime("%Y-%m-%d")
+                            wd = label_weekday(c_day.weekday, lang)
+                            candidates.append({
+                                "role": tag,
+                                "date_str": ds,
+                                "label": f"{tag}: {ds} ({wd}) — {_candidate_detail_text(obs_type, c_day, lang)}",
+                            })
+                rows.append({
+                    "observance_type": obs_type,
+                    "observance_label": OBSERVANCE_DISPLAY_NAMES[obs_type],
+                    "year": year,
+                    "month": month,
+                    "month_label": label_gregorian_month(month, lang),
+                    "occurrence_key": occ.occurrence_key,
+                    "computed_date": occ.date_str,
+                    "panchanga_details": occ.panchanga_details,
+                    "has_doubt": occ.has_doubt,
+                    "doubt_reason": occ.doubt_reason,
+                    "candidates": candidates,
+                })
+    rows.sort(key=lambda r: (r["computed_date"], r["observance_type"]))
+    return rows
+
+
+def validate_published_panchanga_dates(
+    year: int,
+    observance_type: str,
+    raw_dates: list[str],
+    loc: TempleLocation,
+    lang: str = "en",
+) -> list[dict[str, Any]]:
+    """Validate admin-entered Published Panchanga dates against calculated yearly occurrences."""
+    if observance_type not in OBSERVANCE_DISPLAY_NAMES:
+        raise ValueError(f"Unsupported observance type: {observance_type}")
+
+    annual_rows = get_annual_observances_for_confirmation(
+        year, loc, lang=lang, observance_filter=observance_type
+    )
+    results: list[dict[str, Any]] = []
+    expected_tithi_30 = {
+        "sankashta_chaturthi": {19},
+        "satyanarayana_purnima": {15},
+        "pradosha_pooja": {13, 28},
+    }[observance_type]
+
+    for raw in raw_dates:
+        token = raw.strip()
+        if not token:
+            continue
+        try:
+            pub_dt = datetime.strptime(token, "%Y-%m-%d").date()
+        except ValueError:
+            results.append({
+                "published_date": token,
+                "status": "error",
+                "status_label": "Invalid Date Format",
+                "message": "Expected YYYY-MM-DD date format.",
+                "matched": None,
+            })
+            continue
+
+        if pub_dt.year != year:
+            results.append({
+                "published_date": token,
+                "status": "error",
+                "status_label": "Year Mismatch",
+                "message": f"Date belongs to {pub_dt.year}, expected {year}.",
+                "matched": None,
+            })
+            continue
+
+        # Check astronomical Panchanga on the published date
+        _, pub_mdays = get_month_days(pub_dt.year, pub_dt.month, loc)
+        pub_day = next((x for x in pub_mdays if x.gregorian_date == pub_dt), None)
+        astro_note = ""
+        if pub_day is not None:
+            touches_target = (
+                pub_day.tithi_30 in expected_tithi_30
+                or pub_day.sunset_tithi_30 in expected_tithi_30
+                or (pub_day.moonrise_tithi_30 in expected_tithi_30 if pub_day.moonrise_tithi_30 else False)
+            )
+            astro_note = (
+                f"Verified: target tithi touches {token} ({_candidate_detail_text(observance_type, pub_day, lang)})"
+                if touches_target
+                else f"Note: target tithi does not touch {token} at sunrise/sunset/moonrise ({_candidate_detail_text(observance_type, pub_day, lang)})"
+            )
+
+        # Find nearest calculated occurrence in annual_rows
+        best_row = min(
+            annual_rows,
+            key=lambda r: abs((pub_dt - date.fromisoformat(r["computed_date"])).days),
+            default=None,
+        )
+        if best_row is None:
+            results.append({
+                "published_date": token,
+                "status": "error",
+                "status_label": "No Occurrence",
+                "message": "No calculated occurrence found in selected year.",
+                "matched": None,
+            })
+            continue
+
+        diff = (pub_dt - date.fromisoformat(best_row["computed_date"])).days
+        if diff == 0:
+            status = "exact"
+            status_label = "Exact Match"
+            msg = f"Matches calculated date {best_row['computed_date']}. {astro_note}"
+        elif diff == -1:
+            status = "shifted_prev"
+            status_label = "Previous Day (-1 day)"
+            msg = f"1 day earlier than calculated {best_row['computed_date']} (alternate Nirnaya Paddhati). {astro_note}"
+        elif diff == 1:
+            status = "shifted_next"
+            status_label = "Next Day (+1 day)"
+            msg = f"1 day later than calculated {best_row['computed_date']} (alternate Nirnaya Paddhati). {astro_note}"
+        else:
+            status = "warning"
+            status_label = f"Mismatch ({diff:+d} days)"
+            msg = f"{abs(diff)} days away from nearest calculated {best_row['computed_date']}. {astro_note}"
+
+        results.append({
+            "published_date": token,
+            "status": status,
+            "status_label": status_label,
+            "message": msg.strip(),
+            "matched": best_row,
+            "diff_days": diff,
+        })
+
+    return results
+
+
+def _samvatsara_for_day(day_obj: DayPanchanga, lang: str) -> str:
+    d = day_obj.gregorian_date
+    hindu_year_start = d.year - 1 if (d.month <= 4 and day_obj.lunar_month >= 10) else d.year
+    gata_shaka = hindu_year_start - 78
+    return label_samvatsara((gata_shaka + 11) % 60, lang)
+
+
+def _moonrise_lunar_month_label(day_obj: DayPanchanga, lang: str) -> str:
+    lm = day_obj.moonrise_lunar_month if day_obj.moonrise_lunar_month is not None else day_obj.lunar_month
+    is_adh = day_obj.moonrise_is_adhika if day_obj.moonrise_lunar_month is not None else day_obj.is_adhika_month
+    lbl = label_lunar_month(lm, lang)
+    if is_adh:
+        return f"{t('adhika_prefix', lang)} {lbl}"
+    return lbl
+
+
+def get_sankashta_report_header(
+    year: int,
+    month: int,
+    loc: TempleLocation,
+    lang: str = "en",
+    observance_overrides: dict[tuple[str, str], dict[str, Any]] | None = None,
+    override_current_date: str = "",
+) -> dict[str, Any] | None:
+    """Build Sankashta Hara Chaturthi report header Panchanga info using the effective
+    confirmed (if set) or default calculated date, plus the next Chandramaana month's
+    Sankashta Hara Chaturthi date, moonrise, and weekday."""
+    sk_rule = {"calendar_type": "sankashta_chaturthi", "frequency": "monthly", "month_scope": "all"}
+    cur_occs = resolve_rule_for_month(
+        sk_rule,
+        year,
+        month,
+        loc,
+        lang=lang,
+        observance_overrides=observance_overrides,
+    )
+
+    cur_date_str = ""
+    if override_current_date and override_current_date != "SKIP":
+        try:
+            datetime.strptime(override_current_date, "%Y-%m-%d")
+            cur_date_str = override_current_date
+        except ValueError:
+            cur_date_str = ""
+
+    if not cur_date_str and cur_occs and cur_occs[0].date_str:
+        cur_date_str = cur_occs[0].date_str
+    if not cur_date_str:
+        return None
+
+    cur_computed_ref = (
+        (cur_occs[0].override_computed_date or cur_occs[0].date_str)
+        if cur_occs
+        else cur_date_str
+    )
+
+    cur_dt = date.fromisoformat(cur_date_str)
+    _, cur_mdays = get_month_days(cur_dt.year, cur_dt.month, loc)
+    cur_day = next((x for x in cur_mdays if x.gregorian_date == cur_dt), None)
+    if cur_day is None:
+        return None
+
+    samvatsara = _samvatsara_for_day(cur_day, lang)
+    chandramaana_month = _moonrise_lunar_month_label(cur_day, lang)
+    moonrise_ist = cur_day.moonrise_ist or t("no_moonrise_label", lang)
+    weekday = label_weekday(cur_day.weekday, lang)
+
+    # Locate next Chandramaana month's Sankashta Hara Chaturthi (scanning up to +3 Gregorian months)
+    next_info: dict[str, str] = {}
+    for offset in range(0, 4):
+        m_total = (year * 12 + (month - 1)) + offset
+        ny = m_total // 12
+        nm = (m_total % 12) + 1
+        next_occs = resolve_rule_for_month(
+            sk_rule,
+            ny,
+            nm,
+            loc,
+            lang=lang,
+            observance_overrides=observance_overrides,
+        )
+        for n_occ in next_occs:
+            nd_str = n_occ.date_str or ""
+            n_comp_ref = n_occ.override_computed_date or nd_str
+            if not nd_str or nd_str <= cur_date_str or n_comp_ref == cur_computed_ref:
+                continue
+            n_dt = date.fromisoformat(nd_str)
+            _, n_mdays = get_month_days(n_dt.year, n_dt.month, loc)
+            n_day = next((x for x in n_mdays if x.gregorian_date == n_dt), None)
+            if n_day is None:
+                continue
+            next_info = {
+                "next_date_str": nd_str,
+                "next_chandramaana_month": _moonrise_lunar_month_label(n_day, lang),
+                "next_moonrise_ist": n_day.moonrise_ist or t("no_moonrise_label", lang),
+                "next_weekday": label_weekday(n_day.weekday, lang),
+            }
+            break
+        if next_info:
+            break
+
+    return {
+        "samvatsara": samvatsara,
+        "chandramaana_month": chandramaana_month,
+        "date_str": cur_date_str,
+        "moonrise_ist": moonrise_ist,
+        "weekday": weekday,
+        **next_info,
     }

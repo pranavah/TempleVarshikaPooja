@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 import re
 
 from app.panchanga import (
     TempleLocation,
+    get_annual_observances_for_confirmation,
     get_day_details,
     get_month_days,
     resolve_rule_for_month,
+    validate_published_panchanga_dates,
 )
 
 LOC = TempleLocation(
@@ -526,3 +528,102 @@ def test_weekly_multiple_months_selection() -> None:
             solar_dates.append(o.date_str)
             assert date.fromisoformat(o.date_str).weekday() == 6
     assert len(solar_dates) == 3
+
+
+def test_doubt_options_include_both_previous_and_next_days() -> None:
+    # 1) Gregorian Feb 30 overflow: includes Feb 27 (prev), Feb 28 (last), Mar 1 (next), and SKIP
+    res_feb = resolve_rule_for_month(
+        {
+            "calendar_type": "gregorian_date",
+            "frequency": "monthly",
+            "gregorian_month": 2,
+            "gregorian_day": 30,
+        },
+        2026,
+        2,
+        LOC,
+    )
+    assert len(res_feb) == 1
+    assert res_feb[0].has_doubt is True
+    feb_opt_dates = [o.date_str for o in res_feb[0].options]
+    assert "2026-02-27" in feb_opt_dates
+    assert "2026-02-28" in feb_opt_dates
+    assert "2026-03-01" in feb_opt_dates
+    assert "SKIP" in feb_opt_dates
+
+    # 2) Any non-Kshaya Panchanga boundary / vriddhi / adhika doubt includes BOTH prev day and next day
+    boundary_checked = 0
+    for lm in range(1, 13):
+        for paksha in ("shukla", "krishna"):
+            for tithi in range(1, 16):
+                rule = {
+                    "calendar_type": "lunar_tithi",
+                    "frequency": "yearly",
+                    "lunar_month": lm,
+                    "paksha": paksha,
+                    "tithi": tithi,
+                    "adhika_preference": "nija",
+                }
+                for m in range(1, 13):
+                    for occ in resolve_rule_for_month(rule, 2026, m, LOC):
+                        if occ.has_doubt and "Kshaya" not in occ.doubt_reason and occ.date_str:
+                            d_cur = date.fromisoformat(occ.date_str)
+                            d_prev = (d_cur - timedelta(days=1)).isoformat()
+                            d_next = (d_cur + timedelta(days=1)).isoformat()
+                            opt_dates = {o.date_str for o in occ.options}
+                            assert d_prev in opt_dates, f"Missing prev day {d_prev} for {occ}"
+                            assert occ.date_str in opt_dates
+                            assert d_next in opt_dates, f"Missing next day {d_next} for {occ}"
+                            boundary_checked += 1
+                            if boundary_checked >= 10:
+                                return
+    assert boundary_checked >= 1
+
+
+def test_samvatsara_gata_kali_and_shalivaahana_shaka() -> None:
+    # Before Ugadi 2026 (2026-03-10 -> Phalguna): Vishvavasu (1947 Shaka, 5126 Kali)
+    det_before = get_day_details(date(2026, 3, 10), LOC, lang="en")
+    assert det_before is not None
+    assert det_before["samvatsara"] == "Vishvavasu"
+    assert det_before["gata_shalivaahana_shaka"] == 1947
+    assert det_before["gata_kali"] == 5126
+
+    # After Ugadi 2026 (2026-12-03 -> Kartika): Parabhava (1948 Shaka, 5127 Kali)
+    det_after = get_day_details(date(2026, 12, 3), LOC, lang="en")
+    assert det_after is not None
+    assert det_after["samvatsara"] == "Parabhava"
+    assert det_after["gata_shalivaahana_shaka"] == 1948
+    assert det_after["gata_kali"] == 5127
+
+    det_kn = get_day_details(date(2026, 12, 3), LOC, lang="kn")
+    assert det_kn is not None
+    assert det_kn["samvatsara"] == "ಪರಾಭವ"
+
+
+def test_annual_observance_candidates_and_published_validation() -> None:
+    rows = get_annual_observances_for_confirmation(
+        2026, LOC, lang="en", observance_filter="sankashta_chaturthi"
+    )
+    assert len(rows) >= 12
+    nov_sk = next(r for r in rows if r["month"] == 11)
+    assert nov_sk["computed_date"] == "2026-11-27"
+    assert [c["date_str"] for c in nov_sk["candidates"]] == [
+        "2026-11-26",
+        "2026-11-27",
+        "2026-11-28",
+    ]
+
+    # Validate published dates: 1 exact, 1 shifted to next day (+1), 1 shifted to previous day (-1)
+    jan_sk = next(r for r in rows if r["month"] == 1)
+    feb_sk = next(r for r in rows if r["month"] == 2)
+    feb_prev = (date.fromisoformat(feb_sk["computed_date"]) - timedelta(days=1)).isoformat()
+    val_res = validate_published_panchanga_dates(
+        2026,
+        "sankashta_chaturthi",
+        [jan_sk["computed_date"], feb_prev, "2026-11-28", "bad-date"],
+        LOC,
+        lang="en",
+    )
+    assert [v["status"] for v in val_res] == ["exact", "shifted_prev", "shifted_next", "error"]
+    assert val_res[1]["matched"]["computed_date"] == feb_sk["computed_date"]
+    assert val_res[2]["matched"]["computed_date"] == "2026-11-27"

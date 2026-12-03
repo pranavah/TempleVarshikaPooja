@@ -117,7 +117,12 @@ def build_monthly_report_email(
     year = int(report["year"])
     month = int(report["month"])
     month_label = label_gregorian_month(month, lang)
-    safe_subject = (subject_override.strip() or f"{temple_display_name} — {month_label} {year} Pooja Report ({year}-{month:02d})").replace("\r", " ").replace("\n", " ")
+    report_title = str(report.get("report_title") or "Pooja Report")
+    variant = str(report.get("report_variant") or "standard")
+    safe_subject = (
+        subject_override.strip()
+        or f"{temple_display_name} — {month_label} {year} {report_title} ({year}-{month:02d})"
+    ).replace("\r", " ").replace("\n", " ")
 
     msg = EmailMessage()
     msg["Subject"] = safe_subject
@@ -128,20 +133,42 @@ def build_monthly_report_email(
     text_lines = [
         f"{temple_display_name}",
         f"{temple_org_label}" if temple_org_label else "",
-        f"Monthly Pooja Report: {month_label} {year} ({year}-{month:02d})",
+        f"{report_title}: {month_label} {year} ({year}-{month:02d})",
         f"Location: {report['location'].city}",
         f"Total Scheduled: {report['total_count']} | Needs Admin Decision: {report['needs_decision_count']} | Admin Confirmed: {report['resolved_count']}",
         "",
     ]
+    sankashta_header = report.get("sankashta_header")
+    if sankashta_header:
+        text_lines.extend([
+            f"Samvatsara: {sankashta_header['samvatsara']} | Chandramaana Month (Amavasya Anta): {sankashta_header['chandramaana_month']}",
+            f"Date: {sankashta_header['date_str']} ({sankashta_header['weekday']}) | Moonrise: {sankashta_header['moonrise_ist']}",
+        ])
+        if sankashta_header.get("next_date_str"):
+            text_lines.append(
+                f"Next Sankashta Hara Chaturthi: {sankashta_header['next_date_str']} ({sankashta_header['next_chandramaana_month']}) | {sankashta_header['next_weekday']} | Moonrise: {sankashta_header['next_moonrise_ist']}"
+            )
+        text_lines.append("")
+
     if custom_note.strip():
         text_lines.extend([f"Note: {custom_note.strip()}", ""])
 
-    for r in report["rows"]:
+    for idx, r in enumerate(report["rows"], start=1):
         status = "Admin Confirmed" if r["is_resolved"] else ("Needs Decision" if r["needs_decision"] else "Confirmed")
         rcpt = f" | Receipt: {r['receipt_number']}" if r.get("receipt_number") else ""
-        text_lines.append(
-            f"- {r['final_date']} | {r['devotee_name']} | {r['pooja_name']}{rcpt} | {r['rule_summary']} [{status}]"
-        )
+        if variant == "seva_end_my":
+            seva_end_lbl = r.get("seva_end_month_year") or "Ongoing"
+            text_lines.append(
+                f"{idx}. {r['devotee_name']} | Gotra: {r.get('gotra') or '-'} | Nakshatra: {r.get('janma_nakshatra') or '-'}{rcpt} | Seva End: {seva_end_lbl}"
+            )
+        elif variant == "shashvata":
+            text_lines.append(
+                f"{idx}. {r['final_date']} | {r['devotee_name']} | Gotra: {r.get('gotra') or '-'} | Nakshatra: {r.get('janma_nakshatra') or '-'} | Notes: {r.get('sankalpa_notes') or '-'}"
+            )
+        else:
+            text_lines.append(
+                f"{idx}. {r['final_date']} | {r['devotee_name']} | {r['pooja_name']}{rcpt} | {r['rule_summary']} [{status}]"
+            )
     if not report["rows"]:
         text_lines.append("No poojas scheduled for this month.")
 
@@ -154,53 +181,119 @@ def build_monthly_report_email(
     contact_bits = [b for b in (temple_org_label, address, f"Tel: {phone}" if phone else "", t_email) if b]
 
     rows_html_parts: list[str] = []
-    for r in report["rows"]:
+    for idx, r in enumerate(report["rows"], start=1):
         status = "Admin Confirmed" if r["is_resolved"] else ("Needs Decision" if r["needs_decision"] else "Confirmed")
         bg = "#fff7ed" if r["needs_decision"] else "#ffffff"
-        receipt_html = (
-            f"<div style='font-size:12px;color:#6c5b4b;'>Receipt: {html.escape(str(r.get('receipt_number', '')))}"
-            + (f" (Ends {html.escape(str(r.get('seva_end_date', '')))})" if r.get("seva_end_date") else "")
-            + "</div>"
-            if r.get("receipt_number")
-            else ""
-        )
-        doubt_html = (
-            f"<div style='font-size:12px;color:#9a3412;'><strong>Note:</strong> {html.escape(str(r['doubt_reason']))}</div>"
-            if r.get("doubt_reason")
-            else ""
-        )
-        rows_html_parts.append(
-            f"<tr style='background:{bg};'>"
-            f"<td style='padding:8px;border:1px solid #e5d8c5;font-family:monospace;font-weight:bold;white-space:nowrap;'>{html.escape(str(r['final_date']))}</td>"
-            f"<td style='padding:8px;border:1px solid #e5d8c5;'><strong>{html.escape(str(r['devotee_name']))}</strong>"
-            + (f"<div style='font-size:12px;color:#6c5b4b;'>Gotra: {html.escape(str(r['gotra']))}</div>" if r.get("gotra") else "")
-            + (f"<div style='font-size:12px;color:#6c5b4b;'>{html.escape(str(r['phone']))}</div>" if r.get("phone") else "")
-            + "</td>"
-            f"<td style='padding:8px;border:1px solid #e5d8c5;'>{html.escape(str(r['pooja_name']))}{receipt_html}</td>"
-            f"<td style='padding:8px;border:1px solid #e5d8c5;'><strong>{html.escape(str(r['rule_summary']))}</strong>"
-            f"<div style='font-size:12px;color:#6c5b4b;'>{html.escape(str(r['panchanga_details']))}</div></td>"
-            f"<td style='padding:8px;border:1px solid #e5d8c5;'>{html.escape(status)}{doubt_html}</td>"
-            "</tr>"
-        )
+        if variant == "seva_end_my":
+            rows_html_parts.append(
+                f"<tr style='background:{bg};'>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'>{idx}</td>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'><strong>{html.escape(str(r['devotee_name']))}</strong></td>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'>{html.escape(str(r.get('gotra') or '-'))}</td>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'>{html.escape(str(r.get('janma_nakshatra') or '-'))}</td>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'>{html.escape(str(r.get('receipt_number') or '-'))}</td>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'>{html.escape(str(r.get('seva_end_month_year') or 'Ongoing'))}</td>"
+                "</tr>"
+            )
+        elif variant == "shashvata":
+            rows_html_parts.append(
+                f"<tr style='background:{bg};'>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'>{idx}</td>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'><strong>{html.escape(str(r['devotee_name']))}</strong></td>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'>{html.escape(str(r.get('gotra') or '-'))}</td>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'>{html.escape(str(r.get('janma_nakshatra') or '-'))}</td>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;font-family:monospace;font-weight:bold;white-space:nowrap;'>{html.escape(str(r['final_date']))}</td>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'>{html.escape(str(r.get('sankalpa_notes') or '-'))}</td>"
+                "</tr>"
+            )
+        else:
+            seva_end_lbl = r.get("seva_end_month_year") if variant == "masika" else r.get("seva_end_date")
+            receipt_html = (
+                f"<div style='font-size:12px;color:#6c5b4b;'>Receipt: {html.escape(str(r.get('receipt_number', '')))}"
+                + (f" (Ends {html.escape(str(seva_end_lbl or ''))})" if seva_end_lbl else "")
+                + "</div>"
+                if r.get("receipt_number")
+                else ""
+            )
+            doubt_html = (
+                f"<div style='font-size:12px;color:#9a3412;'><strong>Note:</strong> {html.escape(str(r['doubt_reason']))}</div>"
+                if r.get("doubt_reason")
+                else ""
+            )
+            rows_html_parts.append(
+                f"<tr style='background:{bg};'>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'>{idx}</td>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;font-family:monospace;font-weight:bold;white-space:nowrap;'>{html.escape(str(r['final_date']))}</td>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'><strong>{html.escape(str(r['devotee_name']))}</strong>"
+                + (f"<div style='font-size:12px;color:#6c5b4b;'>Gotra: {html.escape(str(r['gotra']))}</div>" if r.get("gotra") else "")
+                + (f"<div style='font-size:12px;color:#6c5b4b;'>{html.escape(str(r['phone']))}</div>" if r.get("phone") else "")
+                + "</td>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'>{html.escape(str(r['pooja_name']))}{receipt_html}</td>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'><strong>{html.escape(str(r['rule_summary']))}</strong>"
+                f"<div style='font-size:12px;color:#6c5b4b;'>{html.escape(str(r['panchanga_details']))}</div></td>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'>{html.escape(status)}{doubt_html}</td>"
+                "</tr>"
+            )
 
     note_block = (
         f"<p style='padding:10px;background:#fef3c7;border-left:4px solid #d97706;'><strong>Admin Note:</strong> {html.escape(custom_note.strip())}</p>"
         if custom_note.strip()
         else ""
     )
+    if variant == "seva_end_my":
+        thead_cols = (
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Krama Sankhye</th>"
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Name</th>"
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Gotra</th>"
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Nakshatra</th>"
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Receipt Number</th>"
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Seva End</th>"
+        )
+    elif variant == "shashvata":
+        thead_cols = (
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Krama Sankhye</th>"
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Name</th>"
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Gotra</th>"
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Nakshatra</th>"
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Date</th>"
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Sankalpa / Family Notes</th>"
+        )
+    else:
+        thead_cols = (
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Krama Sankhye</th>"
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Date (yyyy-MM-dd)</th>"
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Devotee</th>"
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Pooja / Seva</th>"
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Rule &amp; Panchanga</th>"
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Status</th>"
+        )
     table_html = (
         "<table style='width:100%;border-collapse:collapse;font-size:14px;'>"
-        "<thead><tr style='background:#f5efe6;color:#8b261d;text-align:left;'>"
-        "<th style='padding:8px;border:1px solid #e5d8c5;'>Date (yyyy-MM-dd)</th>"
-        "<th style='padding:8px;border:1px solid #e5d8c5;'>Devotee</th>"
-        "<th style='padding:8px;border:1px solid #e5d8c5;'>Pooja / Seva</th>"
-        "<th style='padding:8px;border:1px solid #e5d8c5;'>Rule &amp; Panchanga</th>"
-        "<th style='padding:8px;border:1px solid #e5d8c5;'>Status</th>"
-        "</tr></thead>"
+        f"<thead><tr style='background:#f5efe6;color:#8b261d;text-align:left;'>{thead_cols}</tr></thead>"
         f"<tbody>{''.join(rows_html_parts)}</tbody></table>"
         if rows_html_parts
         else "<p>No poojas scheduled for this month.</p>"
     )
+
+    sh_block = ""
+    if sankashta_header:
+        sh_next = (
+            f"<div>Next Sankashta Hara Chaturthi: <strong>{html.escape(str(sankashta_header['next_date_str']))}</strong> "
+            f"({html.escape(str(sankashta_header['next_chandramaana_month']))}) | "
+            f"Weekday: <strong>{html.escape(str(sankashta_header['next_weekday']))}</strong> | "
+            f"Moonrise: <strong>{html.escape(str(sankashta_header['next_moonrise_ist']))}</strong></div>"
+            if sankashta_header.get("next_date_str")
+            else ""
+        )
+        sh_block = (
+            "<div style='padding:10px 12px;margin:10px 0;background:#faf5ef;border:1px solid #e5d8c5;border-left:4px solid #8b261d;font-size:13px;'>"
+            f"<div>Samvatsara: <strong>{html.escape(str(sankashta_header['samvatsara']))}</strong> | "
+            f"Chandramaana Month (Amavasya Anta): <strong>{html.escape(str(sankashta_header['chandramaana_month']))}</strong></div>"
+            f"<div>Date: <strong>{html.escape(str(sankashta_header['date_str']))}</strong> "
+            f"({html.escape(str(sankashta_header['weekday']))}) | "
+            f"Moonrise: <strong>{html.escape(str(sankashta_header['moonrise_ist']))}</strong></div>"
+            f"{sh_next}</div>"
+        )
 
     html_body = (
         "<!DOCTYPE html><html><body style='font-family:Segoe UI,Arial,sans-serif;color:#2a1f16;'>"
@@ -209,12 +302,12 @@ def build_monthly_report_email(
         + (f"<div style='font-size:13px;color:#fde6c4;'>{html.escape(' | '.join(contact_bits))}</div>" if contact_bits else "")
         + "</div>"
         "<div style='padding:16px;'>"
-        f"<h3 style='color:#8b261d;margin-top:0;'>{html.escape(month_label)} {year} — Monthly Pooja Report</h3>"
+        f"<h3 style='color:#8b261d;margin-top:0;'>{html.escape(month_label)} {year} — {html.escape(report_title)}</h3>"
         f"<p style='font-size:13px;color:#6c5b4b;'>Location: {html.escape(report['location'].city)} | "
         f"Total Scheduled: <strong>{report['total_count']}</strong> | "
         f"Needs Decision: <strong>{report['needs_decision_count']}</strong> | "
         f"Admin Confirmed: <strong>{report['resolved_count']}</strong></p>"
-        f"{note_block}{table_html}"
+        f"{sh_block}{note_block}{table_html}"
         "</div></body></html>"
     )
     msg.add_alternative(html_body, subtype="html", charset="utf-8")

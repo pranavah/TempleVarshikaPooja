@@ -4,21 +4,33 @@
 {% set is_active = devotee.get('active', True) in (True, 'true', 'True', '1', 'on', 'yes') if devotee else True %}
 <div class="card">
   <div class="card-header">
-    <h2>{% if is_edit %}Edit Devotee Registration{% else %}{{ t('nav_register') }}{% endif %}</h2>
+    <h2>
+      {% if is_edit %}Edit Devotee Registration{% else %}{{ t('nav_register') }}{% endif %}
+      {% if is_edit and edit_position %}
+        <span class="badge badge-info" style="font-size: 0.78rem; vertical-align: middle;">Entry {{ edit_position[0] }} of {{ edit_position[1] }}</span>
+      {% endif %}
+    </h2>
     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
       {% if not is_edit %}
         <a href="/devotees/import/template.xlsx" class="btn btn-sm btn-secondary">Download Excel Template (.xlsx)</a>
         <a href="/devotees/import" class="btn btn-sm btn-accent">Bulk Import (.xlsx / .csv)</a>
       {% endif %}
-      <a href="/devotees" class="btn btn-sm btn-secondary">Back to {{ t('nav_devotees') }}</a>
+      <a href="{{ list_back_url | default('/devotees') }}" class="btn btn-sm btn-secondary">Back to {{ t('nav_devotees') }}</a>
     </div>
   </div>
 
+  {% if msg == 'updated' %}
+    <div class="alert alert-success">Devotee registration updated successfully.</div>
+  {% endif %}
   {% if error %}
     <div class="alert alert-danger">{{ error }}</div>
   {% endif %}
 
   <form id="devotee_form" method="post" action="{% if is_edit %}/devotees/{{ devotee.id }}/edit{% else %}/devotees/new{% endif %}">
+    {% if is_edit %}
+      <input type="hidden" name="_list_q" value="{{ list_q | default('') }}" />
+      <input type="hidden" name="_list_cal_type" value="{{ list_cal_type | default('') }}" />
+    {% endif %}
     <h3 style="color: var(--primary); margin-top: 0;">Devotee &amp; Sankalpa Details (UTF-8: Any Indian Language or English)</h3>
     <div class="form-grid">
       <div class="form-group">
@@ -121,7 +133,7 @@
       <div class="form-group" style="grid-column: span 2;">
         <label for="calendar_type">{{ t('calendar_type') }}</label>
         <select id="calendar_type" name="calendar_type">
-          {% for ct in calendar_types %}
+          {% for ct in (form_calendar_types | default(calendar_types)) %}
             <option value="{{ ct.value }}" {% if (sched.get('calendar_type') or 'lunar_tithi') == ct.value %}selected{% endif %}>{{ ct.label }}</option>
           {% endfor %}
         </select>
@@ -377,9 +389,27 @@
       </div>
     </div>
 
-    <div style="margin-top: 20px; display: flex; gap: 12px; flex-wrap: wrap; align-items: center;">
-      <button type="submit" class="btn btn-primary">{% if is_edit %}{{ t('update_entry') }}{% else %}{{ t('save_entry') }}{% endif %}</button>
-      <a href="/devotees" class="btn btn-secondary">Cancel</a>
+    <div style="margin-top: 20px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+      {% if is_edit %}
+        <button type="submit" name="nav_action" value="save_prev" class="btn btn-primary" {% if not prev_devotee %}disabled aria-disabled="true"{% else %}title="Save changes and open {{ prev_devotee.name }}"{% endif %}>&larr; Save &amp; Previous</button>
+        <button type="submit" name="nav_action" value="save" class="btn btn-primary">{{ t('update_entry') }}</button>
+        <button type="submit" name="nav_action" value="save_next" class="btn btn-primary" {% if not next_devotee %}disabled aria-disabled="true"{% else %}title="Save changes and open {{ next_devotee.name }}"{% endif %}>Save &amp; Next &rarr;</button>
+        <span style="width: 1px; height: 24px; background: var(--border); margin: 0 2px;"></span>
+        {% if prev_devotee %}
+          <a href="{{ prev_devotee.url }}" class="btn btn-secondary" title="Discard changes and open {{ prev_devotee.name }}">&larr; Cancel &amp; Previous</a>
+        {% else %}
+          <button type="button" class="btn btn-secondary" disabled aria-disabled="true">&larr; Cancel &amp; Previous</button>
+        {% endif %}
+        <a href="{{ list_back_url | default('/devotees') }}" class="btn btn-secondary">Cancel</a>
+        {% if next_devotee %}
+          <a href="{{ next_devotee.url }}" class="btn btn-secondary" title="Discard changes and open {{ next_devotee.name }}">Cancel &amp; Next &rarr;</a>
+        {% else %}
+          <button type="button" class="btn btn-secondary" disabled aria-disabled="true">Cancel &amp; Next &rarr;</button>
+        {% endif %}
+      {% else %}
+        <button type="submit" class="btn btn-primary">{{ t('save_entry') }}</button>
+        <a href="/devotees" class="btn btn-secondary">Cancel</a>
+      {% endif %}
     </div>
   </form>
 
