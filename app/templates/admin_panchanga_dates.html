@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+{% block content %}
+{% if msg == 'confirmed' %}
+  <div class="alert alert-success">Observance date confirmed and applied to Monthly Reports &amp; Dashboard schedules.</div>
+{% elif msg == 'bulk_confirmed' %}
+  <div class="alert alert-success">Confirmed {{ confirmed_param | default('') }} observance date(s) for {{ selected_year }}. Monthly Reports will now use these confirmed dates.</div>
+{% elif msg == 'cleared' %}
+  <div class="alert alert-warning">Observance confirmation reset; reverted to automated Ontikoppal calculation.</div>
+{% endif %}
+{% if error %}
+  <div class="alert alert-danger">{{ error }}</div>
+{% endif %}
+
+<div class="card">
+  <div class="card-header">
+    <div>
+      <h2>Yearly Observance Date Confirmation &amp; Published Panchanga Validation ({{ selected_year }})</h2>
+      <div class="small-muted">
+        Confirm Sankashta Hara Chaturthi, Satyanarayana Pooja (Pournami), and Pradosha Pooja dates (choosing Previous, Calculated, or Next Day per Nirnaya Paddhati) and validate against the published Panchanga of {{ selected_year }}.
+      </div>
+    </div>
+    <a href="/admin/manage" class="btn btn-sm btn-secondary">&larr; Back to Manage</a>
+  </div>
+
+  <form method="get" action="/admin/panchanga-dates" class="form-grid" style="margin-bottom: 12px;">
+    <div class="form-group">
+      <label for="year">Year</label>
+      <input type="number" id="year" name="year" value="{{ selected_year }}" min="1950" max="2100" />
+    </div>
+    <div class="form-group">
+      <label for="observance_type">Observance Type</label>
+      <select id="observance_type" name="observance_type">
+        <option value="">All Observances (Sankashta, Satyanarayana, Pradosha)</option>
+        <option value="sankashta_chaturthi" {% if selected_observance == 'sankashta_chaturthi' %}selected{% endif %}>Sankashta Hara Chaturthi</option>
+        <option value="satyanarayana_purnima" {% if selected_observance == 'satyanarayana_purnima' %}selected{% endif %}>Satyanarayana Pooja (Pournami)</option>
+        <option value="pradosha_pooja" {% if selected_observance == 'pradosha_pooja' %}selected{% endif %}>Pradosha Pooja</option>
+      </select>
+    </div>
+    <div class="form-group" style="justify-content: flex-end;">
+      <button type="submit" class="btn btn-primary">Load {{ selected_year }} Observances</button>
+    </div>
+  </form>
+</div>
+
+<!-- Validate Against Published Panchanga of the Year -->
+<div class="card">
+  <div class="card-header">
+    <h3>Validate Against Published Panchanga of {{ selected_year }}</h3>
+  </div>
+  <p class="small-muted">
+    Enter published Panchanga dates (<code>YYYY-MM-DD</code>, comma or line-separated) for Sankashta Hara Chaturthi, Satyanarayana Pooja (Pournami), or Pradosha Pooja to cross-check against calculated dates and confirm matching/shifted (+/-1 day) dates in one step.
+  </p>
+  <form method="post" action="/admin/panchanga-dates/validate">
+    <input type="hidden" name="year" value="{{ selected_year }}" />
+    <input type="hidden" name="filter_observance" value="{{ selected_observance }}" />
+    <div class="form-grid">
+      <div class="form-group">
+        <label for="validate_obs_type">Observance to Validate</label>
+        <select id="validate_obs_type" name="validate_obs_type">
+          <option value="sankashta_chaturthi" {% if validate_obs_type == 'sankashta_chaturthi' %}selected{% endif %}>Sankashta Hara Chaturthi</option>
+          <option value="satyanarayana_purnima" {% if validate_obs_type == 'satyanarayana_purnima' %}selected{% endif %}>Satyanarayana Pooja (Pournami)</option>
+          <option value="pradosha_pooja" {% if validate_obs_type == 'pradosha_pooja' %}selected{% endif %}>Pradosha Pooja</option>
+        </select>
+      </div>
+      <div class="form-group" style="grid-column: span 2;">
+        <label for="published_dates_text">Published Panchanga Dates (YYYY-MM-DD, comma or newline separated)</label>
+        <textarea id="published_dates_text" name="published_dates_text" rows="3" placeholder="e.g.&#10;{{ selected_year }}-01-06&#10;{{ selected_year }}-02-05">{{ published_dates_text }}</textarea>
+      </div>
+    </div>
+    <div style="margin-top: 10px;">
+      <button type="submit" class="btn btn-accent">Validate Published Dates</button>
+    </div>
+  </form>
+
+  {% if validation_results %}
+    <hr style="border: none; border-top: 1px solid var(--border); margin: 16px 0;" />
+    <h4 style="margin-top: 0;">Validation Results ({{ validate_obs_label }})</h4>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Published Date</th>
+            <th>Calculated Date</th>
+            <th>Validation Status</th>
+            <th>Astronomical &amp; Nirnaya Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for vr in validation_results %}
+            <tr>
+              <td class="date-mono">{{ vr.published_date }}</td>
+              <td class="date-mono">{% if vr.matched %}{{ vr.matched.computed_date }}{% else %}-{% endif %}</td>
+              <td>
+                {% if vr.status == 'exact' %}
+                  <span class="badge badge-success">{{ vr.status_label }}</span>
+                {% elif vr.status in ('shifted_prev', 'shifted_next') %}
+                  <span class="badge badge-info">{{ vr.status_label }}</span>
+                {% elif vr.status == 'warning' %}
+                  <span class="badge badge-warning">{{ vr.status_label }}</span>
+                {% else %}
+                  <span class="badge badge-danger">{{ vr.status_label }}</span>
+                {% endif %}
+              </td>
+              <td class="small-muted">{{ vr.message }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if validatable_apply_json %}
+      <form method="post" action="/admin/panchanga-dates/confirm-validated" style="margin-top: 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+        <input type="hidden" name="year" value="{{ selected_year }}" />
+        <input type="hidden" name="filter_observance" value="{{ selected_observance }}" />
+        <input type="hidden" name="validated_payload" value="{{ validatable_apply_json }}" />
+        <input type="text" name="note" value="Confirmed per Published Panchanga ({{ selected_year }})" style="min-width: 280px;" placeholder="Confirmation note" />
+        <button type="submit" class="btn btn-primary">Confirm All Validated Published Dates</button>
+      </form>
+    {% endif %}
+  {% endif %}
+</div>
+
+<!-- Yearly Schedule Table with Previous / Calculated / Next Day Confirmation -->
+<div class="card">
+  <div class="card-header">
+    <div>
+      <h3>{{ selected_year }} Observance Dates ({{ confirmed_count }} of {{ observance_rows | length }} Confirmed)</h3>
+      <div class="small-muted">Confirmed dates automatically populate Monthly Reports and Dashboard Key Pooja Dates.</div>
+    </div>
+    <form method="post" action="/admin/panchanga-dates/confirm-all-calculated">
+      <input type="hidden" name="year" value="{{ selected_year }}" />
+      <input type="hidden" name="filter_observance" value="{{ selected_observance }}" />
+      <button type="submit" class="btn btn-sm btn-secondary">Confirm Remaining Unconfirmed as Calculated</button>
+    </form>
+  </div>
+
+  {% if observance_rows %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Month</th>
+            <th>Observance</th>
+            <th>Calculated Date &amp; Panchanga</th>
+            <th>Confirmation Status</th>
+            <th>Select Previous / Calculated / Next Day &amp; Confirm</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in observance_rows %}
+            <tr>
+              <td>{{ row.month_label }}</td>
+              <td><strong>{{ row.observance_label }}</strong></td>
+              <td>
+                <div class="date-mono">{{ row.computed_date }}</div>
+                <div class="small-muted">{{ row.panchanga_details }}</div>
+                {% if row.doubt_reason %}
+                  <div class="small-muted" style="color: var(--warning);">{{ row.doubt_reason }}</div>
+                {% endif %}
+              </td>
+              <td>
+                {% if row.is_confirmed %}
+                  <span class="badge badge-success">Admin Confirmed: {{ row.confirmed_date }}</span>
+                  {% if row.confirmed_date != row.computed_date %}
+                    <div class="small-muted" style="color: var(--primary); font-weight: 600;">Shifted from {{ row.computed_date }}</div>
+                  {% endif %}
+                  {% if row.note %}
+                    <div class="small-muted">{{ row.note }}</div>
+                  {% endif %}
+                {% else %}
+                  <span class="badge badge-muted">Calculated (Not Confirmed)</span>
+                {% endif %}
+              </td>
+              <td>
+                <form method="post" action="/admin/panchanga-dates/confirm" style="display: flex; flex-direction: column; gap: 6px;">
+                  <input type="hidden" name="observance_type" value="{{ row.observance_type }}" />
+                  <input type="hidden" name="year" value="{{ row.year }}" />
+                  <input type="hidden" name="month" value="{{ row.month }}" />
+                  <input type="hidden" name="occurrence_key" value="{{ row.occurrence_key }}" />
+                  <input type="hidden" name="computed_date" value="{{ row.computed_date }}" />
+                  <input type="hidden" name="filter_observance" value="{{ selected_observance }}" />
+
+                  <select name="confirmed_date">
+                    {% for cand in row.candidates %}
+                      <option value="{{ cand.date_str }}" {% if row.selected_value == cand.date_str %}selected{% endif %}>{{ cand.label }}</option>
+                    {% endfor %}
+                    {% if row.is_confirmed and row.confirmed_date not in (row.candidates | map(attribute='date_str') | list) %}
+                      <option value="{{ row.confirmed_date }}" selected>Custom: {{ row.confirmed_date }}</option>
+                    {% endif %}
+                  </select>
+                  <input type="text" name="note" value="{{ row.note }}" placeholder="Nirnaya Paddhati / Published Panchanga note" />
+                  <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                    <button type="submit" name="action" value="confirm" class="btn btn-sm btn-primary">Confirm Date</button>
+                    {% if row.is_confirmed %}
+                      <button type="submit" name="action" value="clear" class="btn btn-sm btn-secondary">Reset</button>
+                    {% endif %}
+                  </div>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="small-muted">No observance occurrences found for the selected criteria.</p>
+  {% endif %}
+</div>
+{% endblock %}

@@ -7,9 +7,11 @@ import re
 
 from app.panchanga import (
     TempleLocation,
+    get_annual_observances_for_confirmation,
     get_day_details,
     get_month_days,
     resolve_rule_for_month,
+    validate_published_panchanga_dates,
 )
 
 LOC = TempleLocation(
@@ -576,3 +578,52 @@ def test_doubt_options_include_both_previous_and_next_days() -> None:
                             if boundary_checked >= 10:
                                 return
     assert boundary_checked >= 1
+
+
+def test_samvatsara_gata_kali_and_shalivaahana_shaka() -> None:
+    # Before Ugadi 2026 (2026-03-10 -> Phalguna): Vishvavasu (1947 Shaka, 5126 Kali)
+    det_before = get_day_details(date(2026, 3, 10), LOC, lang="en")
+    assert det_before is not None
+    assert det_before["samvatsara"] == "Vishvavasu"
+    assert det_before["gata_shalivaahana_shaka"] == 1947
+    assert det_before["gata_kali"] == 5126
+
+    # After Ugadi 2026 (2026-12-03 -> Kartika): Parabhava (1948 Shaka, 5127 Kali)
+    det_after = get_day_details(date(2026, 12, 3), LOC, lang="en")
+    assert det_after is not None
+    assert det_after["samvatsara"] == "Parabhava"
+    assert det_after["gata_shalivaahana_shaka"] == 1948
+    assert det_after["gata_kali"] == 5127
+
+    det_kn = get_day_details(date(2026, 12, 3), LOC, lang="kn")
+    assert det_kn is not None
+    assert det_kn["samvatsara"] == "ಪರಾಭವ"
+
+
+def test_annual_observance_candidates_and_published_validation() -> None:
+    rows = get_annual_observances_for_confirmation(
+        2026, LOC, lang="en", observance_filter="sankashta_chaturthi"
+    )
+    assert len(rows) >= 12
+    nov_sk = next(r for r in rows if r["month"] == 11)
+    assert nov_sk["computed_date"] == "2026-11-27"
+    assert [c["date_str"] for c in nov_sk["candidates"]] == [
+        "2026-11-26",
+        "2026-11-27",
+        "2026-11-28",
+    ]
+
+    # Validate published dates: 1 exact, 1 shifted to next day (+1), 1 shifted to previous day (-1)
+    jan_sk = next(r for r in rows if r["month"] == 1)
+    feb_sk = next(r for r in rows if r["month"] == 2)
+    feb_prev = (date.fromisoformat(feb_sk["computed_date"]) - timedelta(days=1)).isoformat()
+    val_res = validate_published_panchanga_dates(
+        2026,
+        "sankashta_chaturthi",
+        [jan_sk["computed_date"], feb_prev, "2026-11-28", "bad-date"],
+        LOC,
+        lang="en",
+    )
+    assert [v["status"] for v in val_res] == ["exact", "shifted_prev", "shifted_next", "error"]
+    assert val_res[1]["matched"]["computed_date"] == feb_sk["computed_date"]
+    assert val_res[2]["matched"]["computed_date"] == "2026-11-27"

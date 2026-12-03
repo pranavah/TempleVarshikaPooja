@@ -36,7 +36,7 @@ def _json_object_hook(dct: dict[str, Any]) -> Any:
 class DatabaseManager:
     """Manages MongoDB connection and collections, with optional persistent mongomock fallback."""
 
-    COLLECTIONS = ("devotees", "date_overrides", "settings", "admins")
+    COLLECTIONS = ("devotees", "date_overrides", "observance_overrides", "settings", "admins")
 
     def __init__(self, cfg: AppConfig, force_mock: bool = False) -> None:
         self.cfg = cfg
@@ -109,6 +109,15 @@ class DatabaseManager:
         self.db["date_overrides"].create_index(
             [
                 ("devotee_id", ASCENDING),
+                ("year", ASCENDING),
+                ("month", ASCENDING),
+                ("occurrence_key", ASCENDING),
+            ],
+            unique=True,
+        )
+        self.db["observance_overrides"].create_index(
+            [
+                ("observance_type", ASCENDING),
                 ("year", ASCENDING),
                 ("month", ASCENDING),
                 ("occurrence_key", ASCENDING),
@@ -417,6 +426,120 @@ class DatabaseManager:
             "year": year,
             "month": month,
             "occurrence_key": occurrence_key,
+        })
+        self.persist()
+
+    # --- Annual / Monthly Calendar-Level Observance Confirmations ---
+    def list_observance_overrides(
+        self,
+        year: int | None = None,
+        observance_type: str = "",
+    ) -> list[dict[str, Any]]:
+        query: dict[str, Any] = {}
+        if year is not None:
+            query["year"] = int(year)
+        if observance_type:
+            query["observance_type"] = observance_type
+        return list(self.db["observance_overrides"].find(query))
+
+    def get_observance_overrides_by_computed(
+        self,
+        year: int | None = None,
+    ) -> dict[tuple[str, str], dict[str, Any]]:
+        """Map (observance_type, computed_date) -> confirmed observance override doc."""
+        docs = self.list_observance_overrides(year=year)
+        mapping: dict[tuple[str, str], dict[str, Any]] = {}
+        for d in docs:
+            obs_type = str(d.get("observance_type") or "")
+            comp_date = str(d.get("computed_date") or "")
+            if obs_type and comp_date:
+                mapping[(obs_type, comp_date)] = d
+        return mapping
+
+    def set_observance_override(
+        self,
+        observance_type: str,
+        year: int,
+        month: int,
+        occurrence_key: str,
+        computed_date: str,
+        confirmed_date: str,
+        confirmed_by: str,
+        note: str = "",
+        published_date: str = "",
+    ) -> None:
+        self.db["observance_overrides"].update_one(
+            {
+                "observance_type": observance_type,
+                "year": int(year),
+                "month": int(month),
+                "occurrence_key": str(occurrence_key),
+            },
+            {
+                "$set": {
+                    "observance_type": observance_type,
+                    "year": int(year),
+                    "month": int(month),
+                    "occurrence_key": str(occurrence_key),
+                    "computed_date": computed_date,
+                    "confirmed_date": confirmed_date,
+                    "published_date": published_date,
+                    "confirmed_by": confirmed_by,
+                    "note": note,
+                    "updated_at": datetime.now(timezone.utc),
+                }
+            },
+            upsert=True,
+        )
+        self.persist()
+
+    def set_observance_overrides_bulk(
+        self,
+        items: list[dict[str, Any]],
+        confirmed_by: str,
+    ) -> int:
+        if not items:
+            return 0
+        now = datetime.now(timezone.utc)
+        for item in items:
+            self.db["observance_overrides"].update_one(
+                {
+                    "observance_type": str(item["observance_type"]),
+                    "year": int(item["year"]),
+                    "month": int(item["month"]),
+                    "occurrence_key": str(item["occurrence_key"]),
+                },
+                {
+                    "$set": {
+                        "observance_type": str(item["observance_type"]),
+                        "year": int(item["year"]),
+                        "month": int(item["month"]),
+                        "occurrence_key": str(item["occurrence_key"]),
+                        "computed_date": str(item["computed_date"]),
+                        "confirmed_date": str(item["confirmed_date"]),
+                        "published_date": str(item.get("published_date", "")),
+                        "confirmed_by": confirmed_by,
+                        "note": str(item.get("note", "")),
+                        "updated_at": now,
+                    }
+                },
+                upsert=True,
+            )
+        self.persist()
+        return len(items)
+
+    def clear_observance_override(
+        self,
+        observance_type: str,
+        year: int,
+        month: int,
+        occurrence_key: str,
+    ) -> None:
+        self.db["observance_overrides"].delete_one({
+            "observance_type": observance_type,
+            "year": int(year),
+            "month": int(month),
+            "occurrence_key": str(occurrence_key),
         })
         self.persist()
 

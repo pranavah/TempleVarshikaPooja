@@ -46,6 +46,20 @@
   </div>
   {% if today_details %}
   <hr style="border:none; border-top:1px solid var(--border); margin:14px 0;">
+  <div class="grid grid-3" style="gap:12px; margin-bottom:12px;">
+    <div>
+      <div class="small-muted">Samvatsara (Ontikoppal)</div>
+      <strong>{{ today_details.samvatsara }}</strong>
+    </div>
+    <div>
+      <div class="small-muted">Gata Kali</div>
+      <strong class="date-mono">{{ today_details.gata_kali }}</strong>
+    </div>
+    <div>
+      <div class="small-muted">Gata Shalivaahana Shaka</div>
+      <strong class="date-mono">{{ today_details.gata_shalivaahana_shaka }}</strong>
+    </div>
+  </div>
   <div class="grid grid-4" style="gap:12px;">
     <div>
       <div class="small-muted">Yoga</div>
@@ -93,7 +107,12 @@
 <div class="card">
   <div class="card-header">
     <h3>Key Temple Pooja Dates — {{ label_gregorian_month(today.month) }} {{ today.year }}</h3>
-    <a href="/panchanga?year={{ today.year }}&month={{ today.month }}" class="btn btn-sm btn-secondary">Full Month Panchanga</a>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      {% if admin %}
+        <a href="/admin/panchanga-dates?year={{ today.year }}" class="btn btn-sm btn-secondary">Confirm Observance Dates</a>
+      {% endif %}
+      <a href="/panchanga?year={{ today.year }}&month={{ today.month }}" class="btn btn-sm btn-secondary">Full Month Panchanga</a>
+    </div>
   </div>
   <div class="grid grid-3">
     <div>

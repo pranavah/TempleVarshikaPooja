@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -77,13 +78,16 @@ from app.festivals import (
 )
 from app.models import DevoteePayload, build_devotee_doc_from_form
 from app.panchanga import (
+    OBSERVANCE_DISPLAY_NAMES,
     compute_month_days_cached,
+    get_annual_observances_for_confirmation,
     get_day_details,
     get_month_days,
     get_month_temple_festivals,
     get_upcoming_pradoshas,
     resolve_rule_for_month,
     summarize_rule,
+    validate_published_panchanga_dates,
 )
 from app.report import generate_monthly_report, generate_report_csv, location_from_settings
 
@@ -716,7 +720,13 @@ def create_app(
             "today_str": today.strftime("%Y-%m-%d"),
             "today_panchanga": today_panchanga,
             "today_details": get_day_details(today, loc, lang=ctx["lang"]),
-            "festivals": get_month_temple_festivals(today.year, today.month, loc, lang=ctx["lang"]),
+            "festivals": get_month_temple_festivals(
+                today.year,
+                today.month,
+                loc,
+                lang=ctx["lang"],
+                observance_overrides=db.get_observance_overrides_by_computed(),
+            ),
             "report": report,
             "total_devotees": len(all_devotees),
             "active_devotees": sum(1 for d in all_devotees if d.get("active", True)),
@@ -1258,6 +1268,7 @@ def create_app(
         s_doc = db.get_settings()
         custom_fests = s_doc.get("custom_festivals") or []
         disabled_fests = s_doc.get("disabled_festivals") or []
+        obs_overrides = db.get_observance_overrides_by_computed()
         all_occurrences: list[dict[str, Any]] = []
         for m in range(1, 13):
             occs = resolve_rule_for_month(
@@ -1268,6 +1279,7 @@ def create_app(
                 lang=lang,
                 custom_festivals=custom_fests,
                 disabled_festivals=disabled_fests,
+                observance_overrides=obs_overrides,
             )
             for occ in occs:
                 all_occurrences.append({
@@ -1840,6 +1852,251 @@ def create_app(
             url=f"/admin/manage?{urlencode({'msg': 'backup_restored', 'restored': summary})}",
             status_code=303,
         )
+
+    # --- Annual Observance Date Confirmation & Published Panchanga Validation ---
+    def _panchanga_dates_ctx(
+        request: Request,
+        year: int,
+        observance_type: str = "",
+        msg: str = "",
+        error: str = "",
+        confirmed_param: str = "",
+        validation_results: list[dict[str, Any]] | None = None,
+        validate_obs_type: str = "sankashta_chaturthi",
+        published_dates_text: str = "",
+    ) -> dict[str, Any]:
+        ctx = base_ctx(request, "admin_manage")
+        loc = location_from_settings(ctx["settings"])
+        obs_rows = get_annual_observances_for_confirmation(
+            year, loc, lang=ctx["lang"], observance_filter=observance_type
+        )
+        ovr_map = db.get_observance_overrides_by_computed(year=year)
+        confirmed_count = 0
+        for row in obs_rows:
+            ovr = ovr_map.get((row["observance_type"], row["computed_date"]))
+            if ovr:
+                row["is_confirmed"] = True
+                row["confirmed_date"] = str(ovr.get("confirmed_date") or row["computed_date"])
+                row["selected_value"] = row["confirmed_date"]
+                row["note"] = str(ovr.get("note") or "")
+                confirmed_count += 1
+            else:
+                row["is_confirmed"] = False
+                row["confirmed_date"] = ""
+                row["selected_value"] = row["computed_date"]
+                row["note"] = ""
+
+        validatable_items: list[dict[str, Any]] = []
+        if validation_results:
+            for vr in validation_results:
+                if vr.get("matched") and vr.get("status") in ("exact", "shifted_prev", "shifted_next", "warning"):
+                    m_row = vr["matched"]
+                    validatable_items.append({
+                        "observance_type": m_row["observance_type"],
+                        "year": m_row["year"],
+                        "month": m_row["month"],
+                        "occurrence_key": m_row["occurrence_key"],
+                        "computed_date": m_row["computed_date"],
+                        "confirmed_date": vr["published_date"],
+                        "published_date": vr["published_date"],
+                    })
+
+        ctx.update({
+            "selected_year": year,
+            "selected_observance": observance_type,
+            "observance_rows": obs_rows,
+            "confirmed_count": confirmed_count,
+            "validation_results": validation_results or [],
+            "validate_obs_type": validate_obs_type,
+            "validate_obs_label": OBSERVANCE_DISPLAY_NAMES.get(validate_obs_type, validate_obs_type),
+            "published_dates_text": published_dates_text,
+            "validatable_apply_json": json.dumps(validatable_items) if validatable_items else "",
+            "msg": msg,
+            "error": error,
+            "confirmed_param": confirmed_param,
+        })
+        return ctx
+
+    @app.get("/admin/panchanga-dates", response_class=HTMLResponse)
+    def admin_panchanga_dates_page(
+        request: Request,
+        year: int = Query(default=date.today().year, ge=1950, le=2100),
+        observance_type: str = "",
+        msg: str = "",
+        error: str = "",
+        confirmed: str = "",
+    ) -> Any:
+        auth = require_admin_or_redirect(request)
+        if isinstance(auth, RedirectResponse):
+            return auth
+        return templates.TemplateResponse(
+            request,
+            "admin_panchanga_dates.html",
+            _panchanga_dates_ctx(
+                request,
+                year=year,
+                observance_type=observance_type,
+                msg=msg,
+                error=error,
+                confirmed_param=confirmed,
+            ),
+        )
+
+    @app.post("/admin/panchanga-dates/confirm")
+    def admin_panchanga_dates_confirm(
+        request: Request,
+        observance_type: str = Form(...),
+        year: int = Form(...),
+        month: int = Form(...),
+        occurrence_key: str = Form("1"),
+        computed_date: str = Form(...),
+        confirmed_date: str = Form(...),
+        note: str = Form(""),
+        action: str = Form("confirm"),
+        filter_observance: str = Form(""),
+    ) -> Any:
+        auth = require_admin_or_redirect(request)
+        if isinstance(auth, RedirectResponse):
+            return auth
+
+        if action.strip().lower() == "clear":
+            db.clear_observance_override(observance_type, year, month, occurrence_key)
+            params = {k: v for k, v in {"year": year, "observance_type": filter_observance, "msg": "cleared"}.items() if v != ""}
+            return RedirectResponse(url=f"/admin/panchanga-dates?{urlencode(params)}", status_code=303)
+
+        clean_confirmed = confirmed_date.strip()
+        try:
+            datetime.strptime(clean_confirmed, "%Y-%m-%d")
+        except ValueError:
+            ctx = _panchanga_dates_ctx(
+                request,
+                year=year,
+                observance_type=filter_observance,
+                error="Invalid confirmed date format; expected YYYY-MM-DD.",
+            )
+            return templates.TemplateResponse(request, "admin_panchanga_dates.html", ctx, status_code=400)
+
+        db.set_observance_override(
+            observance_type=observance_type,
+            year=year,
+            month=month,
+            occurrence_key=occurrence_key,
+            computed_date=computed_date.strip(),
+            confirmed_date=clean_confirmed,
+            confirmed_by=auth.get("u", "admin"),
+            note=note.strip(),
+        )
+        params = {k: v for k, v in {"year": year, "observance_type": filter_observance, "msg": "confirmed"}.items() if v != ""}
+        return RedirectResponse(url=f"/admin/panchanga-dates?{urlencode(params)}", status_code=303)
+
+    @app.post("/admin/panchanga-dates/confirm-all-calculated")
+    def admin_panchanga_dates_confirm_all_calculated(
+        request: Request,
+        year: int = Form(...),
+        filter_observance: str = Form(""),
+    ) -> Any:
+        auth = require_admin_or_redirect(request)
+        if isinstance(auth, RedirectResponse):
+            return auth
+        loc = location_from_settings(db.get_settings())
+        obs_rows = get_annual_observances_for_confirmation(
+            year, loc, lang=get_lang(request), observance_filter=filter_observance
+        )
+        ovr_map = db.get_observance_overrides_by_computed(year=year)
+        to_insert: list[dict[str, Any]] = []
+        for row in obs_rows:
+            if (row["observance_type"], row["computed_date"]) in ovr_map:
+                continue
+            to_insert.append({
+                "observance_type": row["observance_type"],
+                "year": row["year"],
+                "month": row["month"],
+                "occurrence_key": row["occurrence_key"],
+                "computed_date": row["computed_date"],
+                "confirmed_date": row["computed_date"],
+                "note": f"Confirmed per Published Panchanga ({year})",
+            })
+        cnt = db.set_observance_overrides_bulk(to_insert, confirmed_by=auth.get("u", "admin"))
+        params = {k: v for k, v in {"year": year, "observance_type": filter_observance, "msg": "bulk_confirmed", "confirmed": cnt}.items() if v != ""}
+        return RedirectResponse(url=f"/admin/panchanga-dates?{urlencode(params)}", status_code=303)
+
+    @app.post("/admin/panchanga-dates/validate", response_class=HTMLResponse)
+    def admin_panchanga_dates_validate(
+        request: Request,
+        year: int = Form(...),
+        validate_obs_type: str = Form(...),
+        published_dates_text: str = Form(""),
+        filter_observance: str = Form(""),
+    ) -> Any:
+        auth = require_admin_or_redirect(request)
+        if isinstance(auth, RedirectResponse):
+            return auth
+        loc = location_from_settings(db.get_settings())
+        tokens = [t for t in re.split(r"[\s,;]+", published_dates_text.strip()) if t]
+        if not tokens:
+            ctx = _panchanga_dates_ctx(
+                request,
+                year=year,
+                observance_type=filter_observance,
+                validate_obs_type=validate_obs_type,
+                published_dates_text=published_dates_text,
+                error="Please enter at least one Published Panchanga date (YYYY-MM-DD) to validate.",
+            )
+            return templates.TemplateResponse(request, "admin_panchanga_dates.html", ctx, status_code=400)
+        results = validate_published_panchanga_dates(
+            year, validate_obs_type, tokens, loc, lang=get_lang(request)
+        )
+        ctx = _panchanga_dates_ctx(
+            request,
+            year=year,
+            observance_type=filter_observance,
+            validation_results=results,
+            validate_obs_type=validate_obs_type,
+            published_dates_text=published_dates_text,
+        )
+        return templates.TemplateResponse(request, "admin_panchanga_dates.html", ctx)
+
+    @app.post("/admin/panchanga-dates/confirm-validated")
+    def admin_panchanga_dates_confirm_validated(
+        request: Request,
+        year: int = Form(...),
+        validated_payload: str = Form(...),
+        note: str = Form(""),
+        filter_observance: str = Form(""),
+    ) -> Any:
+        auth = require_admin_or_redirect(request)
+        if isinstance(auth, RedirectResponse):
+            return auth
+        try:
+            parsed = json.loads(validated_payload)
+            if not isinstance(parsed, list):
+                raise ValueError("Invalid payload")
+        except Exception as exc:
+            ctx = _panchanga_dates_ctx(
+                request,
+                year=year,
+                observance_type=filter_observance,
+                error=f"Invalid validation payload: {exc}",
+            )
+            return templates.TemplateResponse(request, "admin_panchanga_dates.html", ctx, status_code=400)
+
+        clean_note = note.strip() or f"Confirmed per Published Panchanga ({year})"
+        items = [
+            {
+                "observance_type": str(item["observance_type"]),
+                "year": int(item["year"]),
+                "month": int(item["month"]),
+                "occurrence_key": str(item["occurrence_key"]),
+                "computed_date": str(item["computed_date"]),
+                "confirmed_date": str(item["confirmed_date"]),
+                "published_date": str(item.get("published_date", item["confirmed_date"])),
+                "note": clean_note,
+            }
+            for item in parsed
+        ]
+        cnt = db.set_observance_overrides_bulk(items, confirmed_by=auth.get("u", "admin"))
+        params = {k: v for k, v in {"year": year, "observance_type": filter_observance, "msg": "bulk_confirmed", "confirmed": cnt}.items() if v != ""}
+        return RedirectResponse(url=f"/admin/panchanga-dates?{urlencode(params)}", status_code=303)
 
     return app
 

@@ -16,6 +16,9 @@
   <div class="card-header">
     <h2>{{ t('nav_reports') }} — {{ label_gregorian_month(selected_month) }} {{ selected_year }} ({{ report.report_title }})</h2>
     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+      {% if admin %}
+        <a href="/admin/panchanga-dates?year={{ selected_year }}" class="btn btn-sm btn-secondary">Confirm Yearly Observance Dates</a>
+      {% endif %}
       <a href="/reports/export.csv?year={{ selected_year }}&month={{ selected_month }}&calendar_type={{ selected_cal_type | urlencode }}&pooja_category={{ selected_pooja_category | urlencode }}" class="btn btn-sm btn-secondary">{{ t('export_csv') }}</a>
       <button type="button" onclick="window.print()" class="btn btn-sm btn-secondary">{{ t('print_report') }}</button>
     </div>

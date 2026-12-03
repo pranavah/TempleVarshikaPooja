@@ -566,3 +566,73 @@ def label_pooja_category(category: str, lang: str = "en") -> str:
         if key == category:
             return labels.get(lang, labels["en"])
     return category
+
+
+# 0-indexed (0=Prabhava .. 59=Akshaya) 60 Samvatsaras (Ontikoppal / Karnataka Chandramaana cycle)
+SAMVATSARAS: dict[int, dict[str, str]] = {
+    0: {"en": "Prabhava", "kn": "ಪ್ರಭವ", "sa": "प्रभव"},
+    1: {"en": "Vibhava", "kn": "ವಿಭವ", "sa": "विभव"},
+    2: {"en": "Shukla", "kn": "ಶುಕ್ಲ", "sa": "शुक्ल"},
+    3: {"en": "Pramoda", "kn": "ಪ್ರಮೋದೂತ", "sa": "प्रमोदूत"},
+    4: {"en": "Prajapati", "kn": "ಪ್ರಜೋತ್ಪತ್ತಿ", "sa": "प्रजापति"},
+    5: {"en": "Angirasa", "kn": "ಆಂಗೀರಸ", "sa": "अङ्गिरस"},
+    6: {"en": "Shrimukha", "kn": "ಶ್ರೀಮುಖ", "sa": "श्रीमुख"},
+    7: {"en": "Bhava", "kn": "ಭಾವ", "sa": "भाव"},
+    8: {"en": "Yuva", "kn": "ಯುವ", "sa": "युव"},
+    9: {"en": "Dhatu", "kn": "ಧಾತು", "sa": "धातु"},
+    10: {"en": "Ishvara", "kn": "ಈಶ್ವರ", "sa": "ईश्वर"},
+    11: {"en": "Bahudhanya", "kn": "ಬಹುಧಾನ್ಯ", "sa": "बहुधान्य"},
+    12: {"en": "Pramathi", "kn": "ಪ್ರಮಾಥಿ", "sa": "प्रमाथी"},
+    13: {"en": "Vikrama", "kn": "ವಿಕ್ರಮ", "sa": "विक्रम"},
+    14: {"en": "Vrisha", "kn": "ವೃಷ", "sa": "वृष"},
+    15: {"en": "Chitrabhanu", "kn": "ಚಿತ್ರಭಾನು", "sa": "चित्रभानु"},
+    16: {"en": "Svabhanu", "kn": "ಸ್ವಭಾನು", "sa": "स्वभानु"},
+    17: {"en": "Tarana", "kn": "ತಾರಣ", "sa": "तारण"},
+    18: {"en": "Parthiva", "kn": "ಪಾರ್ಥಿವ", "sa": "पार्थिव"},
+    19: {"en": "Vyaya", "kn": "ವ್ಯಯ", "sa": "व्यय"},
+    20: {"en": "Sarvajit", "kn": "ಸರ್ವಜಿತ್", "sa": "सर्वजित्"},
+    21: {"en": "Sarvadhari", "kn": "ಸರ್ವಧಾರಿ", "sa": "सर्वधारी"},
+    22: {"en": "Virodhi", "kn": "ವಿರೋಧಿ", "sa": "विरोधी"},
+    23: {"en": "Vikriti", "kn": "ವಿಕೃತಿ", "sa": "विकृति"},
+    24: {"en": "Khara", "kn": "ಖರ", "sa": "खर"},
+    25: {"en": "Nandana", "kn": "ನಂದನ", "sa": "नन्दन"},
+    26: {"en": "Vijaya", "kn": "ವಿಜಯ", "sa": "विजय"},
+    27: {"en": "Jaya", "kn": "ಜಯ", "sa": "जय"},
+    28: {"en": "Manmatha", "kn": "ಮನ್ಮಥ", "sa": "मन्मथ"},
+    29: {"en": "Durmukhi", "kn": "ದುರ್ಮುಖಿ", "sa": "दुर्मुखि"},
+    30: {"en": "Hevilambi", "kn": "ಹೇವಿಳಂಬಿ", "sa": "हेविलम्बि"},
+    31: {"en": "Vilambi", "kn": "ವಿಳಂಬಿ", "sa": "विलम्बि"},
+    32: {"en": "Vikari", "kn": "ವಿಕಾರಿ", "sa": "विकारि"},
+    33: {"en": "Sharvari", "kn": "ಶಾರ್ವರಿ", "sa": "शार्वरी"},
+    34: {"en": "Plava", "kn": "ಪ್ಲವ", "sa": "प्लव"},
+    35: {"en": "Shubhakrit", "kn": "ಶುಭಕೃತ್", "sa": "शुभकृत्"},
+    36: {"en": "Shobhakrit", "kn": "ಶೋಭಕೃತ್", "sa": "शोभकृत्"},
+    37: {"en": "Krodhi", "kn": "ಕ್ರೋಧಿ", "sa": "क्रोधी"},
+    38: {"en": "Vishvavasu", "kn": "ವಿಶ್ವಾವಸು", "sa": "विश्वावसु"},
+    39: {"en": "Parabhava", "kn": "ಪರಾಭವ", "sa": "पराभव"},
+    40: {"en": "Plavanga", "kn": "ಪ್ಲವಂಗ", "sa": "प्लवङ्ग"},
+    41: {"en": "Kilaka", "kn": "ಕೀಲಕ", "sa": "कीलक"},
+    42: {"en": "Saumya", "kn": "ಸೌಮ್ಯ", "sa": "सौम्य"},
+    43: {"en": "Sadharana", "kn": "ಸಾಧಾರಣ", "sa": "साधारण"},
+    44: {"en": "Virodhikrit", "kn": "ವಿರೋಧಿಕೃತ್", "sa": "विरोधिकृत्"},
+    45: {"en": "Paridhavi", "kn": "ಪರಿಧಾವಿ", "sa": "परिधावि"},
+    46: {"en": "Pramadicha", "kn": "ಪ್ರಮಾದೀಚ", "sa": "प्रमादीच"},
+    47: {"en": "Ananda", "kn": "ಆನಂದ", "sa": "आनन्द"},
+    48: {"en": "Rakshasa", "kn": "ರಾಕ್ಷಸ", "sa": "राक्षस"},
+    49: {"en": "Nala", "kn": "ನಳ", "sa": "नल"},
+    50: {"en": "Pingala", "kn": "ಪಿಂಗಳ", "sa": "पिङ्गल"},
+    51: {"en": "Kalayukti", "kn": "ಕಾಳಯುಕ್ತಿ", "sa": "कालयुक्ति"},
+    52: {"en": "Siddharthi", "kn": "ಸಿದ್ಧಾರ್ಥಿ", "sa": "सिद्धार्थि"},
+    53: {"en": "Raudri", "kn": "ರೌದ್ರಿ", "sa": "रौद्री"},
+    54: {"en": "Durmati", "kn": "ದುರ್ಮತಿ", "sa": "दुर्मति"},
+    55: {"en": "Dundubhi", "kn": "ದುಂದುಭಿ", "sa": "दुन्दुभि"},
+    56: {"en": "Rudhirodgari", "kn": "ರುಧಿರೋದ್ಗಾರಿ", "sa": "रुधिरोद्गारी"},
+    57: {"en": "Raktakshi", "kn": "ರಕ್ತಾಕ್ಷಿ", "sa": "रक्ताक्षि"},
+    58: {"en": "Krodhana", "kn": "ಕ್ರೋಧನ", "sa": "क्रोधन"},
+    59: {"en": "Akshaya", "kn": "ಅಕ್ಷಯ", "sa": "अक्षय"},
+}
+
+
+def label_samvatsara(sam_idx: int, lang: str = "en") -> str:
+    lang = lang if lang in SUPPORTED_LANGUAGES else "en"
+    return SAMVATSARAS.get(sam_idx % 60, {}).get(lang, str(sam_idx))

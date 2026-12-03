@@ -300,6 +300,9 @@ def test_dashboard_renders_today_panchanga_timings(tmp_path: Path) -> None:
         "Yamaganda",
         "Gulika Kaala",
         "Durmuhurtha",
+        "Samvatsara (Ontikoppal)",
+        "Gata Kali",
+        "Gata Shalivaahana Shaka",
     ):
         assert label in dash.text
 
@@ -1071,3 +1074,188 @@ def test_reports_pooja_category_formats_and_headers(tmp_path: Path) -> None:
     assert "ಪ್ರದೋಷ ಪೂಜೆ ವರದಿ" in client.get("/reports?year=2026&month=11&pooja_category=pradosha").text
     assert "ಸಾಪ್ತಾಹಿಕ ಪೂಜೆ ವರದಿ" in client.get("/reports?year=2026&month=11&pooja_category=saptahika").text
     assert "ಪೂಜಾ ವರದಿ" in client.get("/reports?year=2026&month=11").text
+
+
+def test_annual_observance_confirmation_and_monthly_report_population(tmp_path: Path) -> None:
+    cfg = AppConfig(
+        app_name="Test Temple App",
+        secret_key="test-secret-key",
+        mongodb_uri="mongodb://invalid:27017",
+        mongodb_db="test_db",
+        use_mock_fallback=True,
+        mock_data_file=tmp_path / "test_obs_confirm.json",
+        default_admin_username="admin",
+        default_admin_password="secret123",
+        default_temple_name="Sri Test Temple",
+        default_temple_name_kn="ಶ್ರೀ ಪರೀಕ್ಷಾ ದೇವಸ್ಥಾನ",
+        default_temple_name_sa="श्री परीक्षा मन्दिरम्",
+        default_organization_type="trust",
+        default_organization_name="",
+        default_temple_address="",
+        default_temple_phone="",
+        default_temple_email="",
+        default_city="Mysuru",
+        default_latitude=12.2958,
+        default_longitude=76.6394,
+        default_elevation=760.0,
+        default_timezone="Asia/Kolkata",
+        default_ayanamsa="lahiri",
+        default_solar_rule="sunset",
+    )
+    db = DatabaseManager(cfg, force_mock=True)
+    app = create_app(config=cfg, db_manager=db)
+    client = TestClient(app)
+
+    # Admin auth required on /admin/panchanga-dates routes
+    r_unauth = client.get("/admin/panchanga-dates", follow_redirects=False)
+    assert r_unauth.status_code == 303
+    assert "/login" in r_unauth.headers["location"]
+
+    assert client.post(
+        "/login",
+        data={"username": "admin", "password": "secret123", "next": "/"},
+        follow_redirects=False,
+    ).status_code == 303
+
+    # Register devotees on Sankashta Chaturthi, Satyanarayana Purnima, and Pradosha Pooja
+    for payload in (
+        {
+            "name": "Devotee Sankashta",
+            "pooja_category": "masika",
+            "pooja_name": "Sankashta Chaturthi",
+            "calendar_type": "sankashta_chaturthi",
+            "frequency": "monthly",
+            "month_scope": "all",
+            "active": "on",
+        },
+        {
+            "name": "Devotee Satyanarayana",
+            "pooja_category": "masika",
+            "pooja_name": "Satyanarayana Pooja",
+            "calendar_type": "satyanarayana_purnima",
+            "frequency": "monthly",
+            "active": "on",
+        },
+        {
+            "name": "Devotee Pradosha",
+            "pooja_category": "pradosha",
+            "pooja_name": "Pradosha Pooja",
+            "calendar_type": "pradosha_pooja",
+            "frequency": "fortnightly",
+            "pradosha_paksha": "krishna",
+            "pradosha_mode": "recurring",
+            "active": "on",
+        },
+    ):
+        assert client.post("/devotees/new", data=payload, follow_redirects=False).status_code == 303
+
+    # Verify /admin/panchanga-dates lists 2026 occurrences including Previous & Next options
+    page_html = client.get("/admin/panchanga-dates?year=2026").text
+    assert "Yearly Observance Date Confirmation" in page_html
+    assert "Previous Day: 2026-11-26" in page_html
+    assert "Calculated: 2026-11-27" in page_html
+    assert "Next Day: 2026-11-28" in page_html
+
+    # Validate published dates (Nov 2026 Sankashta shifted to Next Day 2026-11-28)
+    val_res = client.post(
+        "/admin/panchanga-dates/validate",
+        data={
+            "year": "2026",
+            "validate_obs_type": "sankashta_chaturthi",
+            "published_dates_text": "2026-11-28",
+        },
+    )
+    assert val_res.status_code == 200
+    assert "Next Day (+1 day)" in val_res.text
+    assert "2026-11-27" in val_res.text
+
+    # Confirm Nov 2026 Sankashta -> shifted to Next Day 2026-11-28 per alternate Nirnaya Paddhati
+    res_conf_sk = client.post(
+        "/admin/panchanga-dates/confirm",
+        data={
+            "observance_type": "sankashta_chaturthi",
+            "year": "2026",
+            "month": "11",
+            "occurrence_key": "1",
+            "computed_date": "2026-11-27",
+            "confirmed_date": "2026-11-28",
+            "note": "Published Ontikoppal / Sringeri Nirnaya",
+            "action": "confirm",
+        },
+        follow_redirects=False,
+    )
+    assert res_conf_sk.status_code == 303
+
+    # Shift Satyanarayana Purnima (Nov 24 -> Previous Day 2026-11-23) and Krishna Pradosha (Nov 6 -> 2026-11-05)
+    assert client.post(
+        "/admin/panchanga-dates/confirm",
+        data={
+            "observance_type": "satyanarayana_purnima",
+            "year": "2026",
+            "month": "11",
+            "occurrence_key": "1",
+            "computed_date": "2026-11-24",
+            "confirmed_date": "2026-11-23",
+            "note": "Parashara Pournami Nirnaya",
+            "action": "confirm",
+        },
+        follow_redirects=False,
+    ).status_code == 303
+
+    assert client.post(
+        "/admin/panchanga-dates/confirm",
+        data={
+            "observance_type": "pradosha_pooja",
+            "year": "2026",
+            "month": "11",
+            "occurrence_key": "1",
+            "computed_date": "2026-11-06",
+            "confirmed_date": "2026-11-05",
+            "note": "Pradosha Previous Day Nirnaya",
+            "action": "confirm",
+        },
+        follow_redirects=False,
+    ).status_code == 303
+
+    # Monthly Report (/reports?year=2026&month=11) now reflects all confirmed dates automatically
+    rep_nov = client.get("/reports?year=2026&month=11").text
+    assert "2026-11-28" in rep_nov
+    assert "Published Ontikoppal / Sringeri Nirnaya" in rep_nov
+    assert "2026-11-23" in rep_nov
+    assert "Parashara Pournami Nirnaya" in rep_nov
+    assert "2026-11-05" in rep_nov
+    assert "Pradosha Previous Day Nirnaya" in rep_nov
+
+    # Preview API also reflects confirmed Sankashta date
+    prev_sk = client.get(
+        "/api/preview-rule?year=2026&calendar_type=sankashta_chaturthi&frequency=monthly&month_scope=all"
+    ).json()
+    nov_occ = next(o for o in prev_sk["occurrences"] if o["month"] == 11)
+    assert nov_occ["date"] == "2026-11-28"
+
+    # Backup export/restore includes observance_overrides
+    exp = client.post("/admin/backup/export", data={"backup_passphrase": "vault"})
+    assert exp.status_code == 200
+    assert client.post(
+        "/admin/panchanga-dates/confirm",
+        data={
+            "observance_type": "sankashta_chaturthi",
+            "year": "2026",
+            "month": "11",
+            "occurrence_key": "1",
+            "computed_date": "2026-11-27",
+            "confirmed_date": "2026-11-27",
+            "action": "clear",
+        },
+        follow_redirects=False,
+    ).status_code == 303
+    assert "2026-11-27" in client.get("/reports?year=2026&month=11").text
+
+    imp = client.post(
+        "/admin/backup/import",
+        files={"backup_file": ("b.tvpbak", exp.content, "application/octet-stream")},
+        data={"backup_passphrase": "vault"},
+        follow_redirects=False,
+    )
+    assert imp.status_code == 303
+    assert "2026-11-28" in client.get("/reports?year=2026&month=11").text

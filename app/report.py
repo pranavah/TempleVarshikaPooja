@@ -96,6 +96,7 @@ def generate_monthly_report(
         sort_by_created=False,
     )
     overrides = db.get_overrides_for_month(year, month)
+    obs_overrides = db.get_observance_overrides_by_computed()
 
     rows: list[dict[str, Any]] = []
     skipped_rows: list[dict[str, Any]] = []
@@ -112,12 +113,30 @@ def generate_monthly_report(
             lang=lang,
             custom_festivals=settings.get("custom_festivals"),
             disabled_festivals=settings.get("disabled_festivals"),
+            observance_overrides=obs_overrides,
         )
         for occ in occurrences:
             ov = overrides.get((dev["id"], occ.occurrence_key))
-            is_resolved = ov is not None
-            computed_date = occ.date_str
-            final_date = ov["selected_date"] if ov else occ.date_str
+            raw_computed = occ.override_computed_date or occ.date_str
+            if ov is not None:
+                is_resolved = True
+                computed_date = raw_computed
+                final_date = ov["selected_date"]
+                resolved_by = ov.get("resolved_by", "")
+                resolution_note = ov.get("note", "")
+            elif occ.override_computed_date:
+                is_resolved = True
+                computed_date = occ.override_computed_date
+                final_date = occ.date_str
+                resolved_by = occ.confirmed_by_admin or "admin"
+                resolution_note = occ.confirmed_note or "Confirmed per Published Panchanga"
+            else:
+                is_resolved = False
+                computed_date = occ.date_str
+                final_date = occ.date_str
+                resolved_by = ""
+                resolution_note = ""
+
             if final_date and final_date != "SKIP":
                 if seva_start and final_date < seva_start:
                     continue
@@ -155,8 +174,8 @@ def generate_monthly_report(
                 "has_doubt": occ.has_doubt,
                 "needs_decision": has_unresolved_doubt,
                 "is_resolved": is_resolved,
-                "resolved_by": ov.get("resolved_by", "") if ov else "",
-                "resolution_note": ov.get("note", "") if ov else "",
+                "resolved_by": resolved_by,
+                "resolution_note": resolution_note,
                 "doubt_reason": occ.doubt_reason,
                 "panchanga_details": occ.panchanga_details,
                 "options": [
