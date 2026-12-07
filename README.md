@@ -47,11 +47,27 @@ A Python (FastAPI + Jinja2 + Swiss Ephemeris + MongoDB) web application for mana
   - Customize city, latitude, longitude, elevation, timezone, ayanamsa (`lahiri`, `raman`, `krishnamurti`), and Solar Sankranti rule (`sunset`, `sunrise`, `midnight`) in `/settings`.
   - Connects to MongoDB via `MONGODB_URI`, with an automatic local JSON-backed `mongomock` fallback (`data/local_db.json`) when `USE_MOCK_FALLBACK=true` and no MongoDB server is reachable.
 
+## Prerequisites & Dependencies
+
+- **Python**: **3.11 or 3.12** (64-bit) is recommended on Windows.
+- **Database**: MongoDB (optional for local dev/testing — falls back automatically to JSON-persisted `mongomock` when `USE_MOCK_FALLBACK=true`).
+- **Python Packages** (`requirements.txt`): `fastapi`, `uvicorn[standard]`, `jinja2`, `python-multipart`, `pymongo`, `mongomock`, `pyswisseph`, `python-dotenv`, `tzdata`, `openpyxl`, `pytest`, and `httpx`. No `.NET` runtime or SDK is required.
+- **`pyswisseph` & Avoiding Microsoft C++ Build Tools**:
+  - `pyswisseph` (Swiss Ephemeris) is a C extension module.
+  - **Recommended (No Compiler Needed)**: Using **Python 3.11 or 3.12** on Windows allows `pip` to install `pyswisseph` (and other native packages such as `pydantic-core`, `pymongo`, `httptools`, `watchfiles`, and `websockets`) from prebuilt `win_amd64` binary wheels — **avoiding the need to install Microsoft C++ Build Tools**.
+  - **If using newer Python versions (3.13+) or platforms without prebuilt wheels**: `pip` will fall back to compiling `pyswisseph` from source, which requires **Microsoft C++ Build Tools** (*Desktop development with C++* workload in Visual Studio Build Tools) on Windows, or `gcc` + Python development headers (`python3-dev`) on Linux.
+  - If multiple Python versions are installed on Windows, explicitly create `.venv` with Python 3.11 or 3.12 (`py -3.11 -m venv .venv` or `py -3.12 -m venv .venv`) to skip C++ build tool installation.
+
 ## Setup & Run
 
 1. Copy `.env.example` to `.env` and customize `APP_PORT` (default `8080`), `MONGODB_URI`, `SECRET_KEY`, `ADMIN_PASSWORD`, and optional OAuth/SMTP settings.
-2. Activate the virtual environment and install dependencies (if not already installed):
+2. Create a Python virtual environment (`.venv`) using Python 3.11 or 3.12 and install dependencies:
    ```powershell
+   # Recommended on Windows (avoids MS C++ Build Tools):
+   py -3.11 -m venv .venv
+   # Or if Python 3.11/3.12 is already your default `python`:
+   # python -m venv .venv
+
    .venv\Scripts\pip.exe install -r requirements.txt
    ```
 3. Start the web server:
