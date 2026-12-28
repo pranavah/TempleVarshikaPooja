@@ -174,7 +174,7 @@ def build_monthly_report_email(
 
     expired_rows = report.get("expired_rows") or []
     if expired_rows:
-        text_lines.extend(["", f"Expired Seva Devotees ({len(expired_rows)}):"])
+        text_lines.extend(["", f"Seva Devotees Pending Renewal ({len(expired_rows)}):"])
         for idx, r in enumerate(expired_rows, start=1):
             rcpt = f" | Receipt: {r['receipt_number']}" if r.get("receipt_number") else ""
             phone_txt = f" | {r['phone']}" if r.get("phone") else ""
@@ -326,7 +326,7 @@ def build_monthly_report_email(
                 "</tr>"
             )
         expired_html_block = (
-            f"<h4 style='color:#9a3412;margin-top:20px;'>Expired Seva Devotees ({len(expired_rows)})</h4>"
+            f"<h4 style='color:#9a3412;margin-top:20px;'>Seva Devotees Pending Renewal/ Extension ({len(expired_rows)})</h4>"
             "<table style='width:100%;border-collapse:collapse;font-size:14px;'>"
             "<thead><tr style='background:#fef3c7;color:#8b261d;text-align:left;'>"
             "<th style='padding:8px;border:1px solid #e5d8c5;'>Krama Sankhye</th>"

@@ -1458,17 +1458,17 @@ def test_sankashta_report_include_expired_and_extend_seva(tmp_path: Path) -> Non
     assert "SK-EXP-103" in rep_with_exp
     assert "Paused Ongoing Sankashta" not in rep_with_exp
 
-    # CSV export includes Expired Seva Devotees section when include_expired=true
+    # CSV export includes Seva Devotees Pending Renewal/ Extension section when include_expired=true
     csv_resp = client.get(
         "/reports/export.csv?year=2026&month=12&pooja_category=sankashta_chaturthi&include_expired=true"
     )
     assert csv_resp.status_code == 200
     assert "Active Sankashta Devotee" in csv_resp.text
-    assert "Expired Seva Devotees" in csv_resp.text
+    assert "Seva Devotees Pending Renewal/ Extension" in csv_resp.text
     assert "Expired Sankashta Devotee" in csv_resp.text
     assert "2026-11-30" in csv_resp.text
 
-    # Email includes Expired Seva Devotees when include_expired=true
+    # Email includes Seva Devotees Pending Renewal/ Extension when include_expired=true
     sent_msgs = []
     client.app.state.email_sender = lambda msg, _cfg: sent_msgs.append(msg)
     email_resp = client.post(
@@ -1487,8 +1487,8 @@ def test_sankashta_report_include_expired_and_extend_seva(tmp_path: Path) -> Non
     assert len(sent_msgs) == 1
     plain_part = sent_msgs[0].get_body(preferencelist=("plain",))
     html_part = sent_msgs[0].get_body(preferencelist=("html",))
-    assert plain_part is not None and "Expired Seva Devotees" in plain_part.get_content()
-    assert html_part is not None and "Expired Seva Devotees" in html_part.get_content()
+    assert plain_part is not None and "Seva Devotees Pending Renewal/ Extension" in plain_part.get_content()
+    assert html_part is not None and "Seva Devotees Pending Renewal/ Extension" in html_part.get_content()
     assert "Expired Sankashta Devotee" in html_part.get_content()
 
     # Find IDs of the two expired devotees
@@ -1569,7 +1569,7 @@ def test_sankashta_report_include_expired_and_extend_seva(tmp_path: Path) -> Non
     ).text
     assert "SK-REN-2026" in rep_after
     assert "SK-REN-2027" in rep_after
-    assert "No expired seva devotees found for this month." in rep_after
+    assert "No seva devotees with pending renewal found for this month." in rep_after
 
     # Unit check build_seva_extension_update with explicit new_seva_end_date
     ext_fields = build_seva_extension_update(
@@ -1611,11 +1611,11 @@ def test_satyanarayana_report_include_expired_and_extend_seva(tmp_path: Path) ->
         follow_redirects=False,
     ).status_code == 303
 
-    # Expired Satyanarayana devotee (ended 2026-11-30)
+    # Satyanarayana devotee Pending Renewal (ended 2026-11-30)
     assert client.post(
         "/devotees/new",
         data={
-            "name": "Expired Satyanarayana Devotee",
+            "name": "Satyanarayana Devotee Pending Renewal",
             "gotra": "Jamadagni",
             "janma_nakshatra": "Hasta",
             "phone": "9900000102",
@@ -1649,7 +1649,7 @@ def test_satyanarayana_report_include_expired_and_extend_seva(tmp_path: Path) ->
     # Default Dec 2026 Satyanarayana report omits expired devotee
     rep_default = client.get("/reports?year=2026&month=12&pooja_category=satyanarayana_purnima").text
     assert "Active Satyanarayana Devotee" in rep_default
-    assert "Expired Satyanarayana Devotee" not in rep_default
+    assert "Satyanarayana Devotee Pending Renewal" not in rep_default
     assert "Paused Ongoing Satyanarayana" not in rep_default
     assert 'id="expired-seva-section"' not in rep_default
     assert 'id="grp_include_expired" class="' in rep_default
@@ -1660,7 +1660,7 @@ def test_satyanarayana_report_include_expired_and_extend_seva(tmp_path: Path) ->
     ).text
     assert "Active Satyanarayana Devotee" in rep_exp
     assert 'id="expired-seva-section"' in rep_exp
-    assert "Expired Satyanarayana Devotee" in rep_exp
+    assert "Seva Devotees Pending Renewal/ Extension" in rep_exp
     assert "SN-EXP-202" in rep_exp
     assert "2026-11-30" in rep_exp
     assert "Paused Ongoing Satyanarayana" not in rep_exp
@@ -1669,18 +1669,18 @@ def test_satyanarayana_report_include_expired_and_extend_seva(tmp_path: Path) ->
     rep_cal_exp = client.get(
         "/reports?year=2026&month=12&calendar_type=satyanarayana_purnima&include_expired=true"
     ).text
-    assert "Expired Satyanarayana Devotee" in rep_cal_exp
+    assert "Seva Devotees Pending Renewal/ Extension" in rep_cal_exp
 
-    # CSV export includes Expired Seva Devotees for Satyanarayana Pooja
+    # CSV export includes Seva Devotees Pending Renewal/ Extension for Satyanarayana Pooja
     csv_resp = client.get(
         "/reports/export.csv?year=2026&month=12&pooja_category=satyanarayana_purnima&include_expired=true"
     )
     assert csv_resp.status_code == 200
     assert "Active Satyanarayana Devotee" in csv_resp.text
-    assert "Expired Seva Devotees" in csv_resp.text
-    assert "Expired Satyanarayana Devotee" in csv_resp.text
+    assert "Seva Devotees Pending Renewal/ Extension" in csv_resp.text
+    assert "Satyanarayana Devotee Pending Renewal" in csv_resp.text
 
-    # Email includes Expired Seva Devotees for Satyanarayana Pooja
+    # Email includes Seva Devotees Pending Renewal/ Extension for Satyanarayana Pooja
     sent_msgs = []
     client.app.state.email_sender = lambda msg, _cfg: sent_msgs.append(msg)
     email_resp = client.post(
@@ -1698,12 +1698,12 @@ def test_satyanarayana_report_include_expired_and_extend_seva(tmp_path: Path) ->
     assert email_resp.status_code == 303
     assert len(sent_msgs) == 1
     html_part = sent_msgs[0].get_body(preferencelist=("html",))
-    assert html_part is not None and "Expired Seva Devotees" in html_part.get_content()
-    assert "Expired Satyanarayana Devotee" in html_part.get_content()
+    assert html_part is not None and "Seva Devotees Pending Renewal/ Extension" in html_part.get_content()
+    assert "Satyanarayana Devotee Pending Renewal" in html_part.get_content()
 
-    # Extend expired Satyanarayana devotee via /reports/extend-seva
+    # Extend Satyanarayana Devotee Pending Renewal via /reports/extend-seva
     devs = client.app.state.db.list_devotees(active_only=False)
-    exp_sn = next(d for d in devs if d["name"] == "Expired Satyanarayana Devotee")
+    exp_sn = next(d for d in devs if d["name"] == "Satyanarayana Devotee Pending Renewal")
     ok_ext = client.post(
         "/reports/extend-seva",
         data={
@@ -1730,4 +1730,4 @@ def test_satyanarayana_report_include_expired_and_extend_seva(tmp_path: Path) ->
         "/reports?year=2026&month=12&pooja_category=satyanarayana_purnima&include_expired=true"
     ).text
     assert "SN-REN-2026" in rep_after
-    assert "No expired seva devotees found for this month." in rep_after
+    assert "No seva devotees with pending renewal found for this month." in rep_after
