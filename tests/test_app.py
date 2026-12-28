@@ -1342,3 +1342,392 @@ def test_annual_observance_confirmation_and_monthly_report_population(tmp_path: 
     assert "ಚಾಂದ್ರಮಾನ ಮಾಸ (ಅಮಾವಾಸ್ಯಾಂತ)" in sk_rep_kn
     assert "ಚಂದ್ರೋದಯ" in sk_rep_kn
     assert "ಮುಂದಿನ ಚಾಂದ್ರಮಾನ ಮಾಸದ ಸಂಕಷ್ಟಹರ ಚತುರ್ಥಿ" in sk_rep_kn
+
+
+def test_sankashta_report_include_expired_and_extend_seva(tmp_path: Path) -> None:
+    from app.models import build_seva_extension_update
+
+    client = _make_test_client(tmp_path)
+    assert client.post(
+        "/login",
+        data={"username": "admin", "password": "secret123"},
+        follow_redirects=False,
+    ).status_code == 303
+
+    # 1. Active Sankashta devotee (valid through Dec 2027)
+    r1 = client.post(
+        "/devotees/new",
+        data={
+            "name": "Active Sankashta Devotee",
+            "gotra": "Bharadwaja",
+            "janma_nakshatra": "Rohini",
+            "phone": "9900000001",
+            "pooja_category": "masika",
+            "calendar_type": "sankashta_chaturthi",
+            "frequency": "monthly",
+            "month_scope": "all",
+            "receipt_number": "SK-ACT-101",
+            "seva_start_date": "2026-01-01",
+            "seva_duration_months": "24",
+            "seva_end_date": "2027-12-31",
+            "active": "true",
+        },
+        follow_redirects=False,
+    )
+    assert r1.status_code == 303
+
+    # 2. Expired Sankashta devotee (active=True, ended 2026-11-30)
+    r2 = client.post(
+        "/devotees/new",
+        data={
+            "name": "Expired Sankashta Devotee",
+            "gotra": "Kashyapa",
+            "janma_nakshatra": "Ashwini",
+            "phone": "9900000002",
+            "pooja_category": "masika",
+            "calendar_type": "sankashta_chaturthi",
+            "frequency": "monthly",
+            "month_scope": "all",
+            "receipt_number": "SK-EXP-102",
+            "seva_start_date": "2025-12-01",
+            "seva_duration_months": "12",
+            "seva_end_date": "2026-11-30",
+            "active": "true",
+        },
+        follow_redirects=False,
+    )
+    assert r2.status_code == 303
+
+    # 3. Expired + paused Sankashta devotee (ended 2026-10-31, active=False)
+    r3 = client.post(
+        "/devotees/new",
+        data={
+            "name": "Expired Inactive Sankashta",
+            "gotra": "Vasishta",
+            "janma_nakshatra": "Pushya",
+            "phone": "9900000003",
+            "pooja_category": "masika",
+            "calendar_type": "sankashta_chaturthi",
+            "frequency": "monthly",
+            "month_scope": "all",
+            "receipt_number": "SK-EXP-103",
+            "seva_start_date": "2025-11-01",
+            "seva_duration_months": "12",
+            "seva_end_date": "2026-10-31",
+            "active": "false",
+        },
+        follow_redirects=False,
+    )
+    assert r3.status_code == 303
+
+    # 4. Intentionally paused ongoing devotee (no seva_end_date) -> must NOT appear in expired section
+    r4 = client.post(
+        "/devotees/new",
+        data={
+            "name": "Paused Ongoing Sankashta",
+            "gotra": "Atri",
+            "janma_nakshatra": "Swati",
+            "pooja_category": "shashvata",
+            "calendar_type": "sankashta_chaturthi",
+            "frequency": "monthly",
+            "month_scope": "all",
+            "active": "false",
+        },
+        follow_redirects=False,
+    )
+    assert r4.status_code == 303
+
+    # Default Dec 2026 Sankashta report excludes expired devotees
+    rep_default = client.get("/reports?year=2026&month=12&pooja_category=sankashta_chaturthi").text
+    assert "Active Sankashta Devotee" in rep_default
+    assert "Expired Sankashta Devotee" not in rep_default
+    assert "Expired Inactive Sankashta" not in rep_default
+    assert "Paused Ongoing Sankashta" not in rep_default
+    assert 'id="expired-seva-section"' not in rep_default
+
+    # With include_expired=true -> active stays in main table, expired appear in dedicated section
+    rep_with_exp = client.get(
+        "/reports?year=2026&month=12&pooja_category=sankashta_chaturthi&include_expired=true"
+    ).text
+    assert "Active Sankashta Devotee" in rep_with_exp
+    assert 'id="expired-seva-section"' in rep_with_exp
+    assert "Expired Sankashta Devotee" in rep_with_exp
+    assert "SK-EXP-102" in rep_with_exp
+    assert "2026-11-30" in rep_with_exp
+    assert "Expired Inactive Sankashta" in rep_with_exp
+    assert "SK-EXP-103" in rep_with_exp
+    assert "Paused Ongoing Sankashta" not in rep_with_exp
+
+    # CSV export includes Seva Devotees Pending Renewal/ Extension section when include_expired=true
+    csv_resp = client.get(
+        "/reports/export.csv?year=2026&month=12&pooja_category=sankashta_chaturthi&include_expired=true"
+    )
+    assert csv_resp.status_code == 200
+    assert "Active Sankashta Devotee" in csv_resp.text
+    assert "Seva Devotees Pending Renewal/ Extension" in csv_resp.text
+    assert "Expired Sankashta Devotee" in csv_resp.text
+    assert "2026-11-30" in csv_resp.text
+
+    # Email includes Seva Devotees Pending Renewal/ Extension when include_expired=true
+    sent_msgs = []
+    client.app.state.email_sender = lambda msg, _cfg: sent_msgs.append(msg)
+    email_resp = client.post(
+        "/reports/email",
+        data={
+            "year": "2026",
+            "month": "12",
+            "pooja_category": "sankashta_chaturthi",
+            "include_expired": "true",
+            "to_emails": "priest@temple.org",
+            "attach_csv": "true",
+        },
+        follow_redirects=False,
+    )
+    assert email_resp.status_code == 303
+    assert len(sent_msgs) == 1
+    plain_part = sent_msgs[0].get_body(preferencelist=("plain",))
+    html_part = sent_msgs[0].get_body(preferencelist=("html",))
+    assert plain_part is not None and "Seva Devotees Pending Renewal/ Extension" in plain_part.get_content()
+    assert html_part is not None and "Seva Devotees Pending Renewal/ Extension" in html_part.get_content()
+    assert "Expired Sankashta Devotee" in html_part.get_content()
+
+    # Find IDs of the two expired devotees
+    devs = client.app.state.db.list_devotees(active_only=False)
+    exp_dev = next(d for d in devs if d["name"] == "Expired Sankashta Devotee")
+    exp_inact = next(d for d in devs if d["name"] == "Expired Inactive Sankashta")
+
+    # Reject extending to an earlier/equal date
+    bad_ext = client.post(
+        "/reports/extend-seva",
+        data={
+            "devotee_id": exp_dev["id"],
+            "year": "2026",
+            "month": "12",
+            "pooja_category": "sankashta_chaturthi",
+            "include_expired": "true",
+            "extend_start_date": "2025-12-01",
+            "extend_months": "12",
+            "new_seva_end_date": "2026-11-30",
+        },
+    )
+    assert bad_ext.status_code == 400
+    assert "must be after the previous Seva End Date" in bad_ext.text
+
+    # Valid extension by 12 months + new receipt preserves original seva_start_date and updates end date
+    ok_ext = client.post(
+        "/reports/extend-seva",
+        data={
+            "devotee_id": exp_dev["id"],
+            "year": "2026",
+            "month": "12",
+            "pooja_category": "sankashta_chaturthi",
+            "include_expired": "true",
+            "extend_start_date": "2026-12-01",
+            "extend_months": "12",
+            "receipt_number": "SK-REN-2026",
+        },
+        follow_redirects=False,
+    )
+    assert ok_ext.status_code == 303
+    assert "msg=extended" in ok_ext.headers["location"]
+
+    updated_dev = client.app.state.db.get_devotee(exp_dev["id"])
+    assert updated_dev["seva_start_date"] == "2025-12-01"
+    assert updated_dev["seva_end_date"] == "2027-11-30"
+    assert updated_dev["receipt_number"] == "SK-REN-2026"
+    assert updated_dev["active"] is True
+
+    # Also test editing via [Edit] with next=/reports?... redirects back to report cleanly
+    edit_redir = client.post(
+        f"/devotees/{exp_inact['id']}/edit",
+        data={
+            "_return_to": "/reports?year=2026&month=12&pooja_category=sankashta_chaturthi&include_expired=true",
+            "nav_action": "save",
+            "name": "Expired Inactive Sankashta",
+            "gotra": "Vasishta",
+            "janma_nakshatra": "Pushya",
+            "phone": "9900000003",
+            "preferred_language": "kn",
+            "pooja_category": "masika",
+            "calendar_type": "sankashta_chaturthi",
+            "frequency": "monthly",
+            "month_scope": "all",
+            "receipt_number": "SK-REN-2027",
+            "seva_start_date": "2025-11-01",
+            "seva_duration_months": "18",
+            "seva_end_date": "2027-04-30",
+            "active": "true",
+        },
+        follow_redirects=False,
+    )
+    assert edit_redir.status_code == 303
+    assert edit_redir.headers["location"] == "/reports?year=2026&month=12&pooja_category=sankashta_chaturthi&include_expired=true"
+
+    # Now both extended devotees appear in active table and no expired rows remain
+    rep_after = client.get(
+        "/reports?year=2026&month=12&pooja_category=sankashta_chaturthi&include_expired=true"
+    ).text
+    assert "SK-REN-2026" in rep_after
+    assert "SK-REN-2027" in rep_after
+    assert "No seva devotees with pending renewal found for this month." in rep_after
+
+    # Unit check build_seva_extension_update with explicit new_seva_end_date
+    ext_fields = build_seva_extension_update(
+        {"seva_start_date": "2025-01-01", "seva_end_date": "2025-12-31"},
+        new_seva_end_date="2026-12-31",
+        receipt_number="",
+    )
+    assert ext_fields["seva_start_date"] == "2025-01-01"
+    assert ext_fields["seva_end_date"] == "2026-12-31"
+    assert ext_fields["active"] is True
+    assert "receipt_number" not in ext_fields
+
+
+def test_satyanarayana_report_include_expired_and_extend_seva(tmp_path: Path) -> None:
+    client = _make_test_client(tmp_path)
+    assert client.post(
+        "/login",
+        data={"username": "admin", "password": "secret123"},
+        follow_redirects=False,
+    ).status_code == 303
+
+    # Active Satyanarayana (Pournami) devotee
+    assert client.post(
+        "/devotees/new",
+        data={
+            "name": "Active Satyanarayana Devotee",
+            "gotra": "Gautama",
+            "janma_nakshatra": "Shravana",
+            "phone": "9900000101",
+            "pooja_category": "masika",
+            "calendar_type": "satyanarayana_purnima",
+            "frequency": "monthly",
+            "receipt_number": "SN-ACT-201",
+            "seva_start_date": "2026-01-01",
+            "seva_duration_months": "24",
+            "seva_end_date": "2027-12-31",
+            "active": "true",
+        },
+        follow_redirects=False,
+    ).status_code == 303
+
+    # Satyanarayana devotee Pending Renewal (ended 2026-11-30)
+    assert client.post(
+        "/devotees/new",
+        data={
+            "name": "Satyanarayana Devotee Pending Renewal",
+            "gotra": "Jamadagni",
+            "janma_nakshatra": "Hasta",
+            "phone": "9900000102",
+            "pooja_category": "masika",
+            "calendar_type": "satyanarayana_purnima",
+            "frequency": "monthly",
+            "receipt_number": "SN-EXP-202",
+            "seva_start_date": "2025-12-01",
+            "seva_duration_months": "12",
+            "seva_end_date": "2026-11-30",
+            "active": "true",
+        },
+        follow_redirects=False,
+    ).status_code == 303
+
+    # Intentionally paused ongoing Satyanarayana devotee (no end date) -> excluded
+    assert client.post(
+        "/devotees/new",
+        data={
+            "name": "Paused Ongoing Satyanarayana",
+            "gotra": "Atri",
+            "janma_nakshatra": "Swati",
+            "pooja_category": "shashvata",
+            "calendar_type": "satyanarayana_purnima",
+            "frequency": "monthly",
+            "active": "false",
+        },
+        follow_redirects=False,
+    ).status_code == 303
+
+    # Default Dec 2026 Satyanarayana report omits expired devotee
+    rep_default = client.get("/reports?year=2026&month=12&pooja_category=satyanarayana_purnima").text
+    assert "Active Satyanarayana Devotee" in rep_default
+    assert "Satyanarayana Devotee Pending Renewal" not in rep_default
+    assert "Paused Ongoing Satyanarayana" not in rep_default
+    assert 'id="expired-seva-section"' not in rep_default
+    assert 'id="grp_include_expired" class="' in rep_default
+
+    # With include_expired=true via pooja_category -> shows active + expired section
+    rep_exp = client.get(
+        "/reports?year=2026&month=12&pooja_category=satyanarayana_purnima&include_expired=true"
+    ).text
+    assert "Active Satyanarayana Devotee" in rep_exp
+    assert 'id="expired-seva-section"' in rep_exp
+    assert "Seva Devotees Pending Renewal/ Extension" in rep_exp
+    assert "SN-EXP-202" in rep_exp
+    assert "2026-11-30" in rep_exp
+    assert "Paused Ongoing Satyanarayana" not in rep_exp
+
+    # Also works via calendar_type=satyanarayana_purnima
+    rep_cal_exp = client.get(
+        "/reports?year=2026&month=12&calendar_type=satyanarayana_purnima&include_expired=true"
+    ).text
+    assert "Seva Devotees Pending Renewal/ Extension" in rep_cal_exp
+
+    # CSV export includes Seva Devotees Pending Renewal/ Extension for Satyanarayana Pooja
+    csv_resp = client.get(
+        "/reports/export.csv?year=2026&month=12&pooja_category=satyanarayana_purnima&include_expired=true"
+    )
+    assert csv_resp.status_code == 200
+    assert "Active Satyanarayana Devotee" in csv_resp.text
+    assert "Seva Devotees Pending Renewal/ Extension" in csv_resp.text
+    assert "Satyanarayana Devotee Pending Renewal" in csv_resp.text
+
+    # Email includes Seva Devotees Pending Renewal/ Extension for Satyanarayana Pooja
+    sent_msgs = []
+    client.app.state.email_sender = lambda msg, _cfg: sent_msgs.append(msg)
+    email_resp = client.post(
+        "/reports/email",
+        data={
+            "year": "2026",
+            "month": "12",
+            "pooja_category": "satyanarayana_purnima",
+            "include_expired": "true",
+            "to_emails": "priest@temple.org",
+            "attach_csv": "true",
+        },
+        follow_redirects=False,
+    )
+    assert email_resp.status_code == 303
+    assert len(sent_msgs) == 1
+    html_part = sent_msgs[0].get_body(preferencelist=("html",))
+    assert html_part is not None and "Seva Devotees Pending Renewal/ Extension" in html_part.get_content()
+    assert "Satyanarayana Devotee Pending Renewal" in html_part.get_content()
+
+    # Extend Satyanarayana Devotee Pending Renewal via /reports/extend-seva
+    devs = client.app.state.db.list_devotees(active_only=False)
+    exp_sn = next(d for d in devs if d["name"] == "Satyanarayana Devotee Pending Renewal")
+    ok_ext = client.post(
+        "/reports/extend-seva",
+        data={
+            "devotee_id": exp_sn["id"],
+            "year": "2026",
+            "month": "12",
+            "pooja_category": "satyanarayana_purnima",
+            "include_expired": "true",
+            "extend_start_date": "2026-12-01",
+            "extend_months": "12",
+            "receipt_number": "SN-REN-2026",
+        },
+        follow_redirects=False,
+    )
+    assert ok_ext.status_code == 303
+    assert "msg=extended" in ok_ext.headers["location"]
+
+    updated_sn = client.app.state.db.get_devotee(exp_sn["id"])
+    assert updated_sn["seva_start_date"] == "2025-12-01"
+    assert updated_sn["seva_end_date"] == "2027-11-30"
+    assert updated_sn["receipt_number"] == "SN-REN-2026"
+
+    rep_after = client.get(
+        "/reports?year=2026&month=12&pooja_category=satyanarayana_purnima&include_expired=true"
+    ).text
+    assert "SN-REN-2026" in rep_after
+    assert "No seva devotees with pending renewal found for this month." in rep_after

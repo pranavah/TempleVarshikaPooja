@@ -172,6 +172,18 @@ def build_monthly_report_email(
     if not report["rows"]:
         text_lines.append("No poojas scheduled for this month.")
 
+    expired_rows = report.get("expired_rows") or []
+    if expired_rows:
+        text_lines.extend(["", f"Seva Devotees Pending Renewal ({len(expired_rows)}):"])
+        for idx, r in enumerate(expired_rows, start=1):
+            rcpt = f" | Receipt: {r['receipt_number']}" if r.get("receipt_number") else ""
+            phone_txt = f" | {r['phone']}" if r.get("phone") else ""
+            end_lbl = r.get("seva_end_month_year") or r.get("seva_end_date") or "-"
+            exact_end = f" ({r['seva_end_date']})" if r.get("seva_end_date") else ""
+            text_lines.append(
+                f"{idx}. {r['devotee_name']} | Gotra: {r.get('gotra') or '-'} | Nakshatra: {r.get('janma_nakshatra') or '-'}{phone_txt}{rcpt} | Seva End: {end_lbl}{exact_end}"
+            )
+
     msg.set_content("\n".join(line for line in text_lines if line is not None), charset="utf-8")
 
     # HTML body
@@ -295,6 +307,39 @@ def build_monthly_report_email(
             f"{sh_next}</div>"
         )
 
+    expired_html_block = ""
+    if expired_rows:
+        exp_parts: list[str] = []
+        for idx, r in enumerate(expired_rows, start=1):
+            end_txt = r.get("seva_end_month_year") or "-"
+            if r.get("seva_end_date"):
+                end_txt = f"{end_txt} ({r['seva_end_date']})"
+            exp_parts.append(
+                "<tr style='background:#fff7ed;'>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'>{idx}</td>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'><strong>{html.escape(str(r['devotee_name']))}</strong></td>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'>{html.escape(str(r.get('gotra') or '-'))}</td>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'>{html.escape(str(r.get('janma_nakshatra') or '-'))}</td>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'>{html.escape(str(r.get('phone') or '-'))}</td>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'>{html.escape(str(r.get('receipt_number') or '-'))}</td>"
+                f"<td style='padding:8px;border:1px solid #e5d8c5;'>{html.escape(end_txt)}</td>"
+                "</tr>"
+            )
+        expired_html_block = (
+            f"<h4 style='color:#9a3412;margin-top:20px;'>Seva Devotees Pending Renewal/ Extension ({len(expired_rows)})</h4>"
+            "<table style='width:100%;border-collapse:collapse;font-size:14px;'>"
+            "<thead><tr style='background:#fef3c7;color:#8b261d;text-align:left;'>"
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Krama Sankhye</th>"
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Name</th>"
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Gotra</th>"
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Nakshatra</th>"
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Phone</th>"
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Receipt Number</th>"
+            "<th style='padding:8px;border:1px solid #e5d8c5;'>Seva End</th>"
+            "</tr></thead>"
+            f"<tbody>{''.join(exp_parts)}</tbody></table>"
+        )
+
     html_body = (
         "<!DOCTYPE html><html><body style='font-family:Segoe UI,Arial,sans-serif;color:#2a1f16;'>"
         "<div style='background:#8b261d;color:#fff8ed;padding:14px 18px;border-bottom:3px solid #d97706;'>"
@@ -307,7 +352,7 @@ def build_monthly_report_email(
         f"Total Scheduled: <strong>{report['total_count']}</strong> | "
         f"Needs Decision: <strong>{report['needs_decision_count']}</strong> | "
         f"Admin Confirmed: <strong>{report['resolved_count']}</strong></p>"
-        f"{sh_block}{note_block}{table_html}"
+        f"{sh_block}{note_block}{table_html}{expired_html_block}"
         "</div></body></html>"
     )
     msg.add_alternative(html_body, subtype="html", charset="utf-8")

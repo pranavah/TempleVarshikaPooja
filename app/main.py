@@ -76,7 +76,7 @@ from app.festivals import (
     normalize_custom_festival,
     resolve_festival_key,
 )
-from app.models import DevoteePayload, build_devotee_doc_from_form
+from app.models import DevoteePayload, build_devotee_doc_from_form, build_seva_extension_update
 from app.panchanga import (
     OBSERVANCE_DISPLAY_NAMES,
     compute_month_days_cached,
@@ -1089,6 +1089,7 @@ def create_app(
         q: str = "",
         calendar_type: str = "",
         msg: str = "",
+        next: str = "",
     ) -> Any:
         auth = require_admin_or_redirect(request)
         if isinstance(auth, RedirectResponse):
@@ -1096,6 +1097,7 @@ def create_app(
         dev = db.get_devotee(devotee_id)
         if not dev:
             raise HTTPException(status_code=404, detail="Devotee not found")
+        return_to = next if (next.startswith("/") and not next.startswith("//")) else ""
         prev_info, next_info, edit_pos, used_q, used_cal = _get_adjacent_devotees(
             devotee_id, q=q, calendar_type=calendar_type
         )
@@ -1109,7 +1111,8 @@ def create_app(
         ctx["edit_position"] = edit_pos
         ctx["list_q"] = used_q
         ctx["list_cal_type"] = used_cal
-        ctx["list_back_url"] = _build_devotee_nav_url("/devotees", used_q, used_cal)
+        ctx["return_to"] = return_to
+        ctx["list_back_url"] = return_to or _build_devotee_nav_url("/devotees", used_q, used_cal)
         ctx["msg"] = msg
         return templates.TemplateResponse(request, "devotee_form.html", ctx)
 
@@ -1130,6 +1133,8 @@ def create_app(
         nav_action = str(form.get("nav_action", "save")).strip().lower()
         list_q = str(form.get("_list_q", ""))
         list_cal_type = str(form.get("_list_cal_type", ""))
+        raw_return = str(form.get("_return_to", ""))
+        return_to = raw_return if (raw_return.startswith("/") and not raw_return.startswith("//")) else ""
         prev_info, next_info, edit_pos, used_q, used_cal = _get_adjacent_devotees(
             devotee_id, q=list_q, calendar_type=list_cal_type
         )
@@ -1151,7 +1156,8 @@ def create_app(
             ctx["edit_position"] = edit_pos
             ctx["list_q"] = used_q
             ctx["list_cal_type"] = used_cal
-            ctx["list_back_url"] = _build_devotee_nav_url("/devotees", used_q, used_cal)
+            ctx["return_to"] = return_to
+            ctx["list_back_url"] = return_to or _build_devotee_nav_url("/devotees", used_q, used_cal)
             ctx["msg"] = ""
             return templates.TemplateResponse(request, "devotee_form.html", ctx, status_code=400)
 
@@ -1169,6 +1175,8 @@ def create_app(
             )
             return RedirectResponse(url=target_url, status_code=303)
 
+        if return_to:
+            return RedirectResponse(url=return_to, status_code=303)
         target_url = _build_devotee_nav_url("/devotees", used_q, used_cal, msg="updated")
         return RedirectResponse(url=target_url, status_code=303)
 
@@ -1308,8 +1316,11 @@ def create_app(
         only_doubts: bool = False,
         calendar_type: str = "",
         pooja_category: str = "",
+        include_expired: bool = False,
         msg: str = "",
         error: str = "",
+        extended_name: str = "",
+        extended_end: str = "",
     ) -> HTMLResponse:
         ctx = base_ctx(request, "reports")
         report = generate_monthly_report(
@@ -1320,6 +1331,7 @@ def create_app(
             only_doubts=only_doubts,
             calendar_filter=calendar_type,
             category_filter=pooja_category,
+            include_expired=include_expired,
         )
         email_cfg = email_settings_from_app(ctx["settings"], cfg, ctx["temple_display_name"])
         ctx.update({
@@ -1329,9 +1341,12 @@ def create_app(
             "only_doubts": only_doubts,
             "selected_cal_type": calendar_type,
             "selected_pooja_category": pooja_category,
+            "include_expired": include_expired,
             "email_cfg": email_cfg,
             "msg": msg,
             "error": error,
+            "extended_name": extended_name,
+            "extended_end": extended_end,
         })
         return templates.TemplateResponse(request, "reports.html", ctx)
 
@@ -1346,6 +1361,7 @@ def create_app(
         calendar_type: str = Form(""),
         pooja_category: str = Form(""),
         only_doubts: str = Form(""),
+        include_expired: str = Form(""),
         attach_csv: str = Form(""),
     ) -> Any:
         auth = require_admin_or_redirect(request)
@@ -1355,6 +1371,7 @@ def create_app(
         ctx = base_ctx(request, "reports")
         email_cfg = email_settings_from_app(ctx["settings"], cfg, ctx["temple_display_name"])
         only_doubts_flag = only_doubts.lower() in {"1", "true", "on", "yes"}
+        include_expired_flag = include_expired.lower() in {"1", "true", "on", "yes"}
         attach_csv_flag = attach_csv.lower() in {"1", "true", "on", "yes"}
 
         try:
@@ -1367,6 +1384,7 @@ def create_app(
                 only_doubts=only_doubts_flag,
                 calendar_filter=calendar_type,
                 category_filter=pooja_category,
+                include_expired=include_expired_flag,
             )
             email_msg = build_monthly_report_email(
                 report=report,
@@ -1390,6 +1408,7 @@ def create_app(
                 only_doubts=only_doubts_flag,
                 calendar_filter=calendar_type,
                 category_filter=pooja_category,
+                include_expired=include_expired_flag,
             )
             ctx.update({
                 "report": report,
@@ -1398,16 +1417,104 @@ def create_app(
                 "only_doubts": only_doubts_flag,
                 "selected_cal_type": calendar_type,
                 "selected_pooja_category": pooja_category,
+                "include_expired": include_expired_flag,
                 "email_cfg": email_cfg,
                 "msg": "",
                 "error": f"Failed to send email: {exc}",
             })
             return templates.TemplateResponse(request, "reports.html", ctx, status_code=400)
 
+        redir_params = {
+            k: v
+            for k, v in {
+                "year": year,
+                "month": month,
+                "calendar_type": calendar_type,
+                "pooja_category": pooja_category,
+                "include_expired": "true" if include_expired_flag else "",
+                "msg": "emailed",
+            }.items()
+            if v != ""
+        }
         return RedirectResponse(
-            url=f"/reports?{urlencode({k: v for k, v in {'year': year, 'month': month, 'calendar_type': calendar_type, 'pooja_category': pooja_category, 'msg': 'emailed'}.items() if v != ''})}",
+            url=f"/reports?{urlencode(redir_params)}",
             status_code=303,
         )
+
+    @app.post("/reports/extend-seva")
+    def report_extend_seva(
+        request: Request,
+        devotee_id: str = Form(...),
+        year: int = Form(...),
+        month: int = Form(...),
+        calendar_type: str = Form(""),
+        pooja_category: str = Form(""),
+        include_expired: str = Form("true"),
+        extend_start_date: str = Form(""),
+        extend_months: str = Form(""),
+        new_seva_end_date: str = Form(""),
+        receipt_number: str = Form(""),
+    ) -> Any:
+        auth = require_admin_or_redirect(request)
+        if isinstance(auth, RedirectResponse):
+            return auth
+
+        include_expired_flag = include_expired.lower() in {"1", "true", "on", "yes"}
+        existing_dev = db.get_devotee(devotee_id)
+        if not existing_dev:
+            raise HTTPException(status_code=404, detail="Devotee not found")
+
+        try:
+            dur_val = int(extend_months.strip()) if extend_months.strip() else None
+            update_fields = build_seva_extension_update(
+                existing_dev,
+                extend_start_date=extend_start_date,
+                extend_months=dur_val,
+                new_seva_end_date=new_seva_end_date,
+                receipt_number=receipt_number,
+            )
+            db.update_devotee(devotee_id, update_fields)
+        except Exception as exc:
+            ctx = base_ctx(request, "reports")
+            report = generate_monthly_report(
+                db,
+                year,
+                month,
+                lang=ctx["lang"],
+                calendar_filter=calendar_type,
+                category_filter=pooja_category,
+                include_expired=include_expired_flag,
+            )
+            email_cfg = email_settings_from_app(ctx["settings"], cfg, ctx["temple_display_name"])
+            ctx.update({
+                "report": report,
+                "selected_year": year,
+                "selected_month": month,
+                "only_doubts": False,
+                "selected_cal_type": calendar_type,
+                "selected_pooja_category": pooja_category,
+                "include_expired": include_expired_flag,
+                "email_cfg": email_cfg,
+                "msg": "",
+                "error": f"Could not extend seva: {exc}",
+            })
+            return templates.TemplateResponse(request, "reports.html", ctx, status_code=400)
+
+        redir_params = {
+            k: v
+            for k, v in {
+                "year": year,
+                "month": month,
+                "calendar_type": calendar_type,
+                "pooja_category": pooja_category,
+                "include_expired": "true" if include_expired_flag else "",
+                "msg": "extended",
+                "extended_name": str(existing_dev.get("name", "")),
+                "extended_end": str(update_fields.get("seva_end_date", "")),
+            }.items()
+            if v != ""
+        }
+        return RedirectResponse(url=f"/reports?{urlencode(redir_params)}", status_code=303)
 
     @app.post("/reports/resolve")
     def report_resolve_doubt(
@@ -1524,6 +1631,7 @@ def create_app(
         month: int = Query(default=date.today().month, ge=1, le=12),
         calendar_type: str = "",
         pooja_category: str = "",
+        include_expired: bool = False,
     ) -> StreamingResponse:
         lang = get_lang(request)
         report = generate_monthly_report(
@@ -1533,6 +1641,7 @@ def create_app(
             lang=lang,
             calendar_filter=calendar_type,
             category_filter=pooja_category,
+            include_expired=include_expired,
         )
         csv_content = generate_report_csv(report)
         filename = f"varshika_pooja_report_{year}_{month:02d}.csv"

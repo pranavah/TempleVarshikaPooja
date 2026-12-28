@@ -132,6 +132,61 @@ def compute_seva_end_date(start_date_str: str, duration_months: int | None) -> s
     return end_dt.strftime("%Y-%m-%d")
 
 
+def default_extend_start_date(existing_end_date: str, reference_date: date | None = None) -> str:
+    """Suggest renewal start date: day after previous seva_end_date, or reference_date if later."""
+    ref = reference_date or date.today()
+    prev_end = str(existing_end_date or "").strip()
+    if prev_end:
+        try:
+            next_day = datetime.strptime(prev_end, "%Y-%m-%d").date() + timedelta(days=1)
+            return max(next_day, ref).strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+    return ref.strftime("%Y-%m-%d")
+
+
+def build_seva_extension_update(
+    existing_dev: dict[str, Any],
+    extend_start_date: str = "",
+    extend_months: int | None = None,
+    new_seva_end_date: str = "",
+    receipt_number: str = "",
+) -> dict[str, Any]:
+    """Compute validated devotee fields for extending an expired/completed seva."""
+    start_norm = _normalize_date_str(extend_start_date)
+    end_norm = _normalize_date_str(new_seva_end_date)
+    prev_end = str(existing_dev.get("seva_end_date") or "").strip()
+
+    if not end_norm:
+        if extend_months is None or extend_months < 1 or extend_months > 120:
+            raise ValueError("Specify extension duration (1–120 months) or a new Seva End Date.")
+        if not start_norm:
+            start_norm = default_extend_start_date(prev_end)
+        end_norm = compute_seva_end_date(start_norm, extend_months)
+    elif extend_months is not None and (extend_months < 1 or extend_months > 120):
+        raise ValueError("Extension duration must be between 1 and 120 months.")
+
+    if not end_norm:
+        raise ValueError("New Seva End Date could not be determined.")
+    if prev_end and end_norm <= prev_end:
+        raise ValueError(
+            f"Extended Seva End Date ({end_norm}) must be after the previous Seva End Date ({prev_end})."
+        )
+
+    existing_start = str(existing_dev.get("seva_start_date") or "").strip()
+    cleaned_receipt = str(receipt_number or "").strip()
+    update_fields: dict[str, Any] = {
+        "seva_start_date": existing_start or start_norm,
+        "seva_end_date": end_norm,
+        "active": True,
+    }
+    if extend_months is not None:
+        update_fields["seva_duration_months"] = extend_months
+    if cleaned_receipt:
+        update_fields["receipt_number"] = cleaned_receipt
+    return update_fields
+
+
 def _parse_selected_dates(raw: Any) -> list[str]:
     if not raw:
         return []

@@ -139,17 +139,10 @@
     }
   }
 
-  function recalcSevaEndDate() {
-    var startEl = qs("seva_start_date");
-    var durEl = qs("seva_duration_months");
-    var endEl = qs("seva_end_date");
-    if (!startEl || !durEl || !endEl) return;
-    var startVal = startEl.value;
-    var months = parseInt(durEl.value, 10);
-    if (!startVal || !months || months < 1) return;
-
+  function computeSevaEnd(startVal, months) {
+    if (!startVal || !months || months < 1) return "";
     var parts = startVal.split("-");
-    if (parts.length !== 3) return;
+    if (parts.length !== 3) return "";
     var y = parseInt(parts[0], 10);
     var m = parseInt(parts[1], 10) - 1;
     var d = parseInt(parts[2], 10);
@@ -164,7 +157,16 @@
     var yyyy = anniv.getFullYear();
     var mm = String(anniv.getMonth() + 1).padStart(2, "0");
     var dd = String(anniv.getDate()).padStart(2, "0");
-    endEl.value = yyyy + "-" + mm + "-" + dd;
+    return yyyy + "-" + mm + "-" + dd;
+  }
+
+  function recalcSevaEndDate() {
+    var startEl = qs("seva_start_date");
+    var durEl = qs("seva_duration_months");
+    var endEl = qs("seva_end_date");
+    if (!startEl || !durEl || !endEl) return;
+    var computed = computeSevaEnd(startEl.value, parseInt(durEl.value, 10));
+    if (computed) endEl.value = computed;
   }
 
   async function loadUpcomingPradoshas() {
@@ -395,7 +397,75 @@
       prevBtn.addEventListener("click", refreshRulePreview);
     }
     initReportResolutionHandlers();
+    initReportExpiredHandlers();
   });
+
+  function initReportExpiredHandlers() {
+    var grpExpired = qs("grp_include_expired");
+    var cbExpired = qs("include_expired");
+    var catFilter = qs("pooja_category");
+    var calFilter = qs("calendar_type");
+    if (grpExpired && (catFilter || calFilter)) {
+      var syncExpiredOption = function () {
+        var expiredSupported = ["sankashta_chaturthi", "satyanarayana_purnima"];
+        var supportsExpired =
+          (catFilter && expiredSupported.indexOf(catFilter.value) !== -1) ||
+          (calFilter && expiredSupported.indexOf(calFilter.value) !== -1);
+        if (supportsExpired) {
+          grpExpired.classList.remove("hidden");
+        } else {
+          grpExpired.classList.add("hidden");
+          if (cbExpired) cbExpired.checked = false;
+        }
+      };
+      if (catFilter) catFilter.addEventListener("change", syncExpiredOption);
+      if (calFilter) calFilter.addEventListener("change", syncExpiredOption);
+      syncExpiredOption();
+    }
+
+    var expTable = qs("expired-reports-table");
+    if (!expTable) return;
+
+    function recalcExtendForm(form) {
+      var startEl = form.querySelector(".js-extend-start");
+      var durEl = form.querySelector(".js-extend-months");
+      var endEl = form.querySelector(".js-extend-end");
+      if (!startEl || !durEl || !endEl) return;
+      var computed = computeSevaEnd(startEl.value, parseInt(durEl.value, 10));
+      if (computed) endEl.value = computed;
+    }
+
+    expTable.querySelectorAll("form.js-extend-seva-form").forEach(function (form) {
+      recalcExtendForm(form);
+      var startEl = form.querySelector(".js-extend-start");
+      var durEl = form.querySelector(".js-extend-months");
+      if (startEl) startEl.addEventListener("change", function () { recalcExtendForm(form); });
+      if (durEl) durEl.addEventListener("change", function () { recalcExtendForm(form); });
+    });
+
+    expTable.querySelectorAll(".js-toggle-extend-seva").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var cell = btn.closest("td");
+        if (!cell) return;
+        var form = cell.querySelector("form.js-extend-seva-form");
+        if (!form) return;
+        recalcExtendForm(form);
+        btn.classList.add("hidden");
+        form.classList.remove("hidden");
+      });
+    });
+
+    expTable.querySelectorAll(".js-cancel-extend-seva").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var cell = btn.closest("td");
+        if (!cell) return;
+        var form = cell.querySelector("form.js-extend-seva-form");
+        var toggleBtn = cell.querySelector(".js-toggle-extend-seva");
+        if (form) form.classList.add("hidden");
+        if (toggleBtn) toggleBtn.classList.remove("hidden");
+      });
+    });
+  }
 
   function initReportResolutionHandlers() {
     var table = qs("reports-table");
