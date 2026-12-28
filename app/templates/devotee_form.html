@@ -15,7 +15,7 @@
         <a href="/devotees/import/template.xlsx" class="btn btn-sm btn-secondary">Download Excel Template (.xlsx)</a>
         <a href="/devotees/import" class="btn btn-sm btn-accent">Bulk Import (.xlsx / .csv)</a>
       {% endif %}
-      <a href="{{ list_back_url | default('/devotees') }}" class="btn btn-sm btn-secondary">Back to {{ t('nav_devotees') }}</a>
+      <a href="{{ list_back_url | default('/devotees') }}" class="btn btn-sm btn-secondary">{% if return_to %}Back to Report{% else %}Back to {{ t('nav_devotees') }}{% endif %}</a>
     </div>
   </div>
 
@@ -30,6 +30,7 @@
     {% if is_edit %}
       <input type="hidden" name="_list_q" value="{{ list_q | default('') }}" />
       <input type="hidden" name="_list_cal_type" value="{{ list_cal_type | default('') }}" />
+      <input type="hidden" name="_return_to" value="{{ return_to | default('') }}" />
     {% endif %}
     <h3 style="color: var(--primary); margin-top: 0;">Devotee &amp; Sankalpa Details (UTF-8: Any Indian Language or English)</h3>
     <div class="form-grid">

@@ -335,6 +335,11 @@ UI_STRINGS = {
         "next_sankashta_label": "Next Chandramaana Month's Sankashta Hara Chaturthi",
         "no_moonrise_label": "No Moonrise",
         "adhika_prefix": "Adhika",
+        "include_expired_sevas": "Include expired seva devotees",
+        "expired_sevas_heading": "Expired Seva Devotees (Pending Renewal / Extension)",
+        "expired_sevas_label": "Expired Sevas",
+        "extend_seva_btn": "Extend Seva",
+        "no_expired_devotees_msg": "No expired seva devotees found for this month.",
     },
     "kn": {
         "app_title": "ದೇವಸ್ಥಾನ ವಾರ್ಷಿಕ ಮತ್ತು ಶಾಶ್ವತ ಪೂಜಾ ನಿರ್ವಹಣೆ",
@@ -413,6 +418,11 @@ UI_STRINGS = {
         "next_sankashta_label": "ಮುಂದಿನ ಚಾಂದ್ರಮಾನ ಮಾಸದ ಸಂಕಷ್ಟಹರ ಚತುರ್ಥಿ",
         "no_moonrise_label": "ಚಂದ್ರೋದಯವಿಲ್ಲ",
         "adhika_prefix": "ಅಧಿಕ",
+        "include_expired_sevas": "ಅವಧಿ ಮುಗಿದ ಸೇವಾ ಭಕ್ತರನ್ನು ಸೇರಿಸಿ",
+        "expired_sevas_heading": "ಅವಧಿ ಮುಗಿದ ಸೇವಾ ಭಕ್ತರು (ನವೀಕರಣ / ವಿಸ್ತರಣೆಗೆ)",
+        "expired_sevas_label": "ಅವಧಿ ಮುಗಿದ ಸೇವೆಗಳು",
+        "extend_seva_btn": "ಸೇವೆ ವಿಸ್ತರಿಸಿ",
+        "no_expired_devotees_msg": "ಈ ತಿಂಗಳಿಗೆ ಅವಧಿ ಮುಗಿದ ಸೇವಾ ಭಕ್ತರು ಕಂಡುಬಂದಿಲ್ಲ.",
     },
     "sa": {
         "app_title": "मन्दिर वार्षिक एवं शाश्वत पूजा प्रबन्धनम्",
@@ -491,6 +501,11 @@ UI_STRINGS = {
         "next_sankashta_label": "आगामि चान्द्रमास सङ्कष्टहर चतुर्थी",
         "no_moonrise_label": "चन्द्रोदयाभावः",
         "adhika_prefix": "अधिक",
+        "include_expired_sevas": "अवधि समाप्त सेवा भक्तान् योजयतु",
+        "expired_sevas_heading": "अवधि समाप्त सेवा भक्ताः (नवीकरणाय)",
+        "expired_sevas_label": "समाप्त सेवाः",
+        "extend_seva_btn": "सेवां विस्तारयतु",
+        "no_expired_devotees_msg": "अस्मिन् मासे अवधि समाप्त सेवा भक्ताः न लब्धाः।",
     },
 }
 

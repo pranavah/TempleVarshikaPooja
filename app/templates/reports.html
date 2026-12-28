@@ -7,6 +7,8 @@
   <div class="alert alert-warning">Administrator date override cleared; reverted to computed Panchanga date.</div>
 {% elif msg == 'emailed' %}
   <div class="alert alert-success">Monthly Pooja Report emailed successfully!</div>
+{% elif msg == 'extended' %}
+  <div class="alert alert-success">Seva extended{% if extended_name %} for <strong>{{ extended_name }}</strong>{% endif %}{% if extended_end %} through <span class="date-mono">{{ extended_end }}</span>{% endif %}.</div>
 {% endif %}
 {% if error %}
   <div class="alert alert-danger">{{ error }}</div>
@@ -19,7 +21,7 @@
       {% if admin %}
         <a href="/admin/panchanga-dates?year={{ selected_year }}" class="btn btn-sm btn-secondary">Confirm Yearly Observance Dates</a>
       {% endif %}
-      <a href="/reports/export.csv?year={{ selected_year }}&month={{ selected_month }}&calendar_type={{ selected_cal_type | urlencode }}&pooja_category={{ selected_pooja_category | urlencode }}" class="btn btn-sm btn-secondary">{{ t('export_csv') }}</a>
+      <a href="/reports/export.csv?year={{ selected_year }}&month={{ selected_month }}&calendar_type={{ selected_cal_type | urlencode }}&pooja_category={{ selected_pooja_category | urlencode }}&include_expired={{ 'true' if include_expired else '' }}" class="btn btn-sm btn-secondary">{{ t('export_csv') }}</a>
       <button type="button" onclick="window.print()" class="btn btn-sm btn-secondary">{{ t('print_report') }}</button>
     </div>
   </div>
@@ -60,6 +62,11 @@
         <input type="checkbox" name="only_doubts" value="true" {% if only_doubts %}checked{% endif %} />
         Show only ambiguous / admin-decided dates
       </label>
+      {% set can_include_expired = (selected_pooja_category in ('sankashta_chaturthi', 'satyanarayana_purnima')) or (selected_cal_type in ('sankashta_chaturthi', 'satyanarayana_purnima')) %}
+      <label id="grp_include_expired" class="{% if not can_include_expired %}hidden{% endif %}" style="display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
+        <input type="checkbox" id="include_expired" name="include_expired" value="true" {% if include_expired %}checked{% endif %} />
+        {{ t('include_expired_sevas') }}
+      </label>
       <button type="submit" class="btn btn-primary">{{ t('generate_report') }}</button>
     </div>
   </form>
@@ -78,6 +85,7 @@
       <input type="hidden" name="calendar_type" value="{{ selected_cal_type }}" />
       <input type="hidden" name="pooja_category" value="{{ selected_pooja_category }}" />
       <input type="hidden" name="only_doubts" value="{{ 'true' if only_doubts else '' }}" />
+      <input type="hidden" name="include_expired" value="{{ 'true' if include_expired else '' }}" />
       <div class="form-grid">
         <div class="form-group">
           <label for="to_emails">Recipient Email(s) (comma-separated) *</label>
@@ -145,7 +153,7 @@
           {% endif %}
         </div>
       {% endif %}
-      <div class="small-muted">{{ t('total_scheduled_label') }}: <strong id="report-total-count">{{ report.total_count }}</strong><span class="no-print"> | {{ t('doubt_badge') }}: <strong id="report-needs-decision-count">{{ report.needs_decision_count }}</strong> | {{ t('resolved_badge') }}: <strong id="report-resolved-count">{{ report.resolved_count }}</strong></span></div>
+      <div class="small-muted">{{ t('total_scheduled_label') }}: <strong id="report-total-count">{{ report.total_count }}</strong>{% if report.include_expired %} | {{ t('expired_sevas_label') }}: <strong id="report-expired-count">{{ report.expired_count }}</strong>{% endif %}<span class="no-print"> | {{ t('doubt_badge') }}: <strong id="report-needs-decision-count">{{ report.needs_decision_count }}</strong> | {{ t('resolved_badge') }}: <strong id="report-resolved-count">{{ report.resolved_count }}</strong></span></div>
     </div>
   </div>
 
@@ -337,6 +345,85 @@
     </div>
   {% else %}
     <p class="small-muted">No scheduled poojas match the selected month and filters.</p>
+  {% endif %}
+
+  {% if report.include_expired %}
+    {% set current_report_url = '/reports?year=' ~ selected_year ~ '&month=' ~ selected_month ~ '&calendar_type=' ~ (selected_cal_type | urlencode) ~ '&pooja_category=' ~ (selected_pooja_category | urlencode) ~ '&include_expired=true' %}
+    <div id="expired-seva-section" style="margin-top: 24px;">
+      <h4>{{ t('expired_sevas_heading') }} ({{ report.expired_count }})</h4>
+      <datalist id="extend_duration_presets">
+        <option value="3">3 Months</option>
+        <option value="6">6 Months</option>
+        <option value="12">12 Months</option>
+        <option value="18">18 Months</option>
+        <option value="24">24 Months</option>
+      </datalist>
+      {% if report.expired_rows %}
+        <div class="table-wrap">
+          <table id="expired-reports-table">
+            <thead>
+              <tr>
+                <th>{{ t('col_krama_sankhye') }}</th>
+                <th>{{ t('col_name') }}</th>
+                <th>{{ t('gotra') }}</th>
+                <th>{{ t('nakshatra') }}</th>
+                <th>{{ t('col_receipt_number') }}</th>
+                <th>{{ t('col_seva_end') }}</th>
+                {% if admin %}
+                  <th class="no-print">{{ t('extend_seva_btn') }}</th>
+                {% endif %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for er in report.expired_rows %}
+                <tr id="expired-row-{{ er.devotee_id }}" class="row-doubt">
+                  <td>{{ loop.index }}</td>
+                  <td>
+                    <strong>{{ er.devotee_name }}</strong>
+                    {% if admin %}<a href="/devotees/{{ er.devotee_id }}/edit?next={{ current_report_url | urlencode }}" class="small-muted no-print" style="margin-left: 6px;">[Edit]</a>{% endif %}
+                    {% if er.phone %}<div class="small-muted">{{ er.phone }}</div>{% endif %}
+                  </td>
+                  <td>{{ er.gotra or '-' }}</td>
+                  <td>{{ er.janma_nakshatra or '-' }}</td>
+                  <td><strong>{{ er.receipt_number or '-' }}</strong></td>
+                  <td>
+                    {{ er.seva_end_month_year or '-' }}
+                    {% if er.seva_end_date %}<div class="small-muted date-mono">{{ er.seva_end_date }}</div>{% endif %}
+                  </td>
+                  {% if admin %}
+                    <td class="no-print">
+                      <button type="button" class="btn btn-sm btn-primary js-toggle-extend-seva">{{ t('extend_seva_btn') }}</button>
+                      <form method="post" action="/reports/extend-seva" class="doubt-box hidden js-extend-seva-form" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px; min-width: 240px;">
+                        <input type="hidden" name="devotee_id" value="{{ er.devotee_id }}" />
+                        <input type="hidden" name="year" value="{{ selected_year }}" />
+                        <input type="hidden" name="month" value="{{ selected_month }}" />
+                        <input type="hidden" name="calendar_type" value="{{ selected_cal_type }}" />
+                        <input type="hidden" name="pooja_category" value="{{ selected_pooja_category }}" />
+                        <input type="hidden" name="include_expired" value="true" />
+                        <label class="small-muted">New Receipt No. (optional)</label>
+                        <input type="text" name="receipt_number" placeholder="e.g., RCPT-2026-0201" />
+                        <label class="small-muted">Extend From (yyyy-MM-dd)</label>
+                        <input type="date" name="extend_start_date" class="js-extend-start" value="{{ er.suggested_extend_start }}" />
+                        <label class="small-muted">Extend Months (e.g. 3–24)</label>
+                        <input type="number" name="extend_months" class="js-extend-months" min="1" max="120" list="extend_duration_presets" value="12" />
+                        <label class="small-muted">New Seva End Date (yyyy-MM-dd) *</label>
+                        <input type="date" name="new_seva_end_date" class="js-extend-end" required />
+                        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                          <button type="submit" class="btn btn-sm btn-primary">Save Extension</button>
+                          <button type="button" class="btn btn-sm btn-secondary js-cancel-extend-seva">Cancel</button>
+                        </div>
+                      </form>
+                    </td>
+                  {% endif %}
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="small-muted">{{ t('no_expired_devotees_msg') }}</p>
+      {% endif %}
+    </div>
   {% endif %}
 
   {% if report.skipped_rows %}

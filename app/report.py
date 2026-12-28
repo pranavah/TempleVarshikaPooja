@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import csv
-from datetime import datetime
+from datetime import date, datetime
 import io
 from typing import Any
 
 from app.db import DatabaseManager
 from app.i18n import label_calendar_type, label_gregorian_month, label_pooja_category, t
-from app.panchanga import TempleLocation, get_sankashta_report_header, resolve_rule_for_month
+from app.models import default_extend_start_date
+from app.panchanga import (
+    TempleLocation,
+    get_sankashta_report_header,
+    resolve_rule_for_month,
+    summarize_rule,
+)
 
 
 def format_seva_end_month_year(seva_end_date: str, lang: str = "en") -> str:
@@ -67,6 +73,9 @@ def location_from_settings(settings: dict[str, Any]) -> TempleLocation:
     )
 
 
+EXPIRED_REPORT_CALENDARS = ("sankashta_chaturthi", "satyanarayana_purnima")
+
+
 def generate_monthly_report(
     db: DatabaseManager,
     year: int,
@@ -75,6 +84,7 @@ def generate_monthly_report(
     only_doubts: bool = False,
     calendar_filter: str = "",
     category_filter: str = "",
+    include_expired: bool = False,
 ) -> dict[str, Any]:
     """Compute all scheduled poojas in Gregorian (year, month) in yyyy-MM-dd format."""
     effective_category = category_filter
@@ -83,6 +93,10 @@ def generate_monthly_report(
         effective_calendar = category_filter
         effective_category = ""
 
+    show_expired = bool(
+        include_expired and effective_calendar in EXPIRED_REPORT_CALENDARS
+    )
+
     report_variant, report_title = _resolve_report_meta(
         effective_category, effective_calendar, lang=lang
     )
@@ -90,7 +104,7 @@ def generate_monthly_report(
     settings = db.get_settings()
     loc = location_from_settings(settings)
     devotees = db.list_devotees(
-        active_only=True,
+        active_only=not show_expired,
         calendar_type=effective_calendar,
         pooja_category=effective_category,
         sort_by_created=False,
@@ -100,11 +114,18 @@ def generate_monthly_report(
 
     rows: list[dict[str, Any]] = []
     skipped_rows: list[dict[str, Any]] = []
+    expired_rows: list[dict[str, Any]] = []
+    seen_expired_ids: set[str] = set()
+    ref_month_start = date(year, month, 1)
+    ref_month_start_str = ref_month_start.strftime("%Y-%m-%d")
 
     for dev in devotees:
         rule = dev.get("schedule", {})
         seva_start = str(dev.get("seva_start_date") or "").strip()
         seva_end = str(dev.get("seva_end_date") or "").strip()
+        is_dev_active = bool(dev.get("active", True))
+        if not is_dev_active and not (show_expired and seva_end):
+            continue
         occurrences = resolve_rule_for_month(
             rule,
             year,
@@ -115,6 +136,55 @@ def generate_monthly_report(
             disabled_festivals=settings.get("disabled_festivals"),
             observance_overrides=obs_overrides,
         )
+        if not occurrences:
+            if (
+                show_expired
+                and seva_end
+                and seva_end < ref_month_start_str
+                and not only_doubts
+                and dev["id"] not in seen_expired_ids
+            ):
+                seen_expired_ids.add(dev["id"])
+                expired_rows.append({
+                    "devotee_id": dev["id"],
+                    "devotee_name": dev.get("name", ""),
+                    "gotra": dev.get("gotra", ""),
+                "janma_nakshatra": dev.get("janma_nakshatra", ""),
+                    "phone": dev.get("phone", ""),
+                    "preferred_language": dev.get("preferred_language", "en"),
+                    "pooja_category": dev.get("pooja_category", "shashvata"),
+                    "pooja_category_label": label_pooja_category(
+                        dev.get("pooja_category", "shashvata"), lang
+                    ),
+                    "pooja_name": dev.get("pooja_name", ""),
+                    "sankalpa_notes": dev.get("sankalpa_notes", ""),
+                    "receipt_number": dev.get("receipt_number", ""),
+                    "seva_start_date": seva_start,
+                    "seva_duration_months": dev.get("seva_duration_months"),
+                    "seva_end_date": seva_end,
+                    "seva_end_month_year": format_seva_end_month_year(seva_end, lang),
+                    "calendar_type": rule.get("calendar_type", ""),
+                    "calendar_type_label": label_calendar_type(rule.get("calendar_type", ""), lang),
+                    "rule_summary": summarize_rule(rule, lang),
+                    "occurrence_key": "expired",
+                    "computed_date": "",
+                    "final_date": "",
+                    "has_doubt": False,
+                    "needs_decision": False,
+                    "is_resolved": False,
+                    "resolved_by": "",
+                    "resolution_note": "",
+                    "doubt_reason": "",
+                    "panchanga_details": "",
+                    "options": [],
+                    "active": is_dev_active,
+                    "is_expired": True,
+                    "suggested_extend_start": default_extend_start_date(
+                        seva_end, reference_date=ref_month_start
+                    ),
+                })
+            continue
+
         for occ in occurrences:
             ov = overrides.get((dev["id"], occ.occurrence_key))
             raw_computed = occ.override_computed_date or occ.date_str
@@ -137,11 +207,18 @@ def generate_monthly_report(
                 resolved_by = ""
                 resolution_note = ""
 
+            is_expired_row = False
             if final_date and final_date != "SKIP":
                 if seva_start and final_date < seva_start:
                     continue
                 if seva_end and final_date > seva_end:
-                    continue
+                    if show_expired:
+                        is_expired_row = True
+                    else:
+                        continue
+            if not is_dev_active and not is_expired_row:
+                continue
+
             has_unresolved_doubt = occ.has_doubt and not is_resolved
 
             if only_doubts and not (occ.has_doubt or is_resolved):
@@ -182,13 +259,26 @@ def generate_monthly_report(
                     {"date_str": opt.date_str, "label": opt.label, "details": opt.details}
                     for opt in occ.options
                 ],
+                "active": is_dev_active,
+                "is_expired": is_expired_row,
+                "suggested_extend_start": (
+                    default_extend_start_date(seva_end, reference_date=ref_month_start)
+                    if is_expired_row
+                    else ""
+                ),
             }
-            if final_date == "SKIP":
+            if is_expired_row:
+                if dev["id"] not in seen_expired_ids:
+                    seen_expired_ids.add(dev["id"])
+                    expired_rows.append(row)
+            elif final_date == "SKIP":
                 skipped_rows.append(row)
             else:
                 rows.append(row)
 
     rows.sort(key=lambda r: (r["final_date"] or "9999-99-99", r["devotee_name"].lower()))
+    expired_rows.sort(key=lambda r: r["devotee_name"].lower())
+    expired_rows.sort(key=lambda r: r.get("seva_end_date") or "", reverse=True)
 
     pending_by_date: dict[str, int] = {}
     for r in rows:
@@ -206,7 +296,15 @@ def generate_monthly_report(
 
     sankashta_header = None
     if effective_calendar == "sankashta_chaturthi":
-        override_cur = rows[0]["final_date"] if rows and rows[0].get("final_date") else ""
+        override_cur = (
+            rows[0]["final_date"]
+            if rows and rows[0].get("final_date")
+            else (
+                expired_rows[0]["final_date"]
+                if expired_rows and expired_rows[0].get("final_date")
+                else ""
+            )
+        )
         sankashta_header = get_sankashta_report_header(
             year,
             month,
@@ -219,16 +317,20 @@ def generate_monthly_report(
     return {
         "year": year,
         "month": month,
+        "lang": lang,
         "pooja_category": category_filter,
         "calendar_type": calendar_filter,
+        "include_expired": show_expired,
         "report_variant": report_variant,
         "report_title": report_title,
         "scheduled_dates": scheduled_dates,
         "sankashta_header": sankashta_header,
         "location": loc,
         "rows": rows,
+        "expired_rows": expired_rows,
         "skipped_rows": skipped_rows,
         "total_count": len(rows),
+        "expired_count": len(expired_rows),
         "needs_decision_count": needs_decision_count,
         "resolved_count": resolved_count,
     }
@@ -252,6 +354,31 @@ def generate_report_csv(report: dict[str, Any]) -> str:
                 row.get("receipt_number", ""),
                 row.get("seva_end_month_year", ""),
             ])
+        expired_rows = report.get("expired_rows") or []
+        if expired_rows:
+            writer.writerow([])
+            writer.writerow([t("expired_sevas_heading", report.get("lang", "en"))])
+            writer.writerow([
+                "Krama Sankhye",
+                "Name",
+                "Gotra",
+                "Nakshatra",
+                "Phone",
+                "Receipt Number",
+                "Seva End",
+                "Exact Seva End Date",
+            ])
+            for idx, row in enumerate(expired_rows, start=1):
+                writer.writerow([
+                    idx,
+                    row["devotee_name"],
+                    row["gotra"],
+                    row["janma_nakshatra"],
+                    row.get("phone", ""),
+                    row.get("receipt_number", ""),
+                    row.get("seva_end_month_year", ""),
+                    row.get("seva_end_date", ""),
+                ])
         return buf.getvalue()
 
     if variant == "shashvata":
